@@ -2,8 +2,7 @@ cff-version: 1.2.0
 message: "If you use this tool, please cite it as below."
 title: "Habib PCR primer designer tool"
 type: software
-version: 1.0.0
-doi: 10.5281/zenodo.25659132
+doi: 10.5281/zenodo.25659131
 license: MIT
 date-released: 2026-12-26
 url: "https://mdp11mmh-hue.github.io/Habib-primer-designer/"
