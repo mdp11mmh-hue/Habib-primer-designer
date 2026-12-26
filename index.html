@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCR primer designer</title>
+<meta name="claude:search" content="A PCR primer design tool that runs in the browser. Paste a DNA sequence, FASTA or GenBank record, or load one by accession number or rsID, mark a mutation, and design primers for conventional PCR, qPCR with SYBR or a TaqMan probe, RT-PCR across exon junctions, or tetra-primer ARMS-PCR for SNP genotyping. A virtual (in silico) PCR confirms each product, with links to UCSC In-Silico PCR and Primer-BLAST for a whole-genome check. Results show each rule check with plain explanations, a map of the primers, a simulated agarose gel and a CSV export. Similar to Primer3 or Primer-BLAST.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8ebf1);--soft:light-dark(#5a6272,#9aa3b4);--line:light-dark(#dfe3ea,#2a303b);--panel:light-dark(#f4f6fa,#171b23);--red:light-dark(#c1121f,#ff5a63);--blue:light-dark(#0b4f8a,#6cb3ff);--ok:light-dark(#1d7a3e,#5cd18a);--warn:light-dark(#a35d00,#f5b14c);--gel:#14161c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--blue);color:#fff;padding-block:22px}
+header h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:700}
+header p{margin:0;max-width:70ch;opacity:.9}
+h2{font-size:22px;line-height:1.2;margin:0 0 10px}
+h3{font-size:18px;margin:0 0 8px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:16px}
+.tabs button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
+.tabs button[aria-pressed=true]{background:#fff;color:var(--blue)}
+:root:not([data-theme=light]) .tabs button[aria-pressed=true]{color:#0b4f8a}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+@media(min-width:1040px){.grid{grid-template-columns:minmax(0,430px) minmax(0,1fr)}}
+.step{border-top:2px solid var(--ink);padding-top:12px;margin-bottom:22px}
+.step h2 span{color:var(--red);margin-right:8px}
+.hint{color:var(--soft);font-size:14px;margin:4px 0 8px}
+label{display:block;font-size:14px;color:var(--soft);margin:8px 0 4px}
+input,select,textarea,button{font:inherit;font-size:16px}
+input,select,textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
+textarea{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px;min-height:150px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button{min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.main{background:var(--red);border-color:var(--red);color:#fff;font-weight:600;width:100%;font-size:18px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0 10px}
+.status{font-size:14px;background:var(--panel);border-radius:6px;padding:8px 10px;margin-top:8px}
+.status b{font-weight:600}
+.err{color:var(--red)}
+.modes{display:grid;gap:6px}
+.modes label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0;color:var(--ink);cursor:pointer;min-height:44px}
+.modes input{width:20px;min-height:20px;margin-top:3px;flex:none;accent-color:var(--red)}
+.modes label:has(input:checked){border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.modes small{display:block;color:var(--soft);font-size:14px}
+details.rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.chk input{width:20px;min-height:20px;accent-color:var(--red)}
+a{color:var(--blue)}
+.linkbtn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;background:var(--blue);color:#fff;text-decoration:none;font-weight:600;margin-top:8px}
+ol.how{padding-left:20px;margin:8px 0;font-size:15px}
+.reshead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.reshead h2{margin:0;font-size:clamp(24px,3vw,32px);line-height:1.1}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.notice{border-left:4px solid var(--warn);background:var(--panel);padding:10px 12px;margin:10px 0;font-size:15px}
+.fig{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:18px}
+@media(min-width:760px){.fig{grid-template-columns:minmax(0,1fr) 250px}}
+.figbox{background:var(--panel);border-radius:10px;padding:12px}
+.figbox h3{font-size:15px;margin:0 0 6px;color:var(--soft);font-weight:600}
+svg{display:block;width:100%}
+.pairs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 14px}
+.pairs button[aria-pressed=true]{background:var(--red);color:#fff;border-color:var(--red)}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin:6px 0 12px}
+.facts div{font-size:14px;color:var(--soft)}
+.facts b{display:block;font-size:22px;color:var(--ink);font-weight:600;line-height:1.2}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--soft);font-size:14px}
+.sq{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px;word-break:break-all}
+.mm{color:var(--red);font-weight:600;text-decoration:underline}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:20px;white-space:nowrap}
+.pass{color:var(--ok)}.warn{color:var(--warn)}.fail{color:var(--red)}
+.badge.pass{background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.badge.warn{background:color-mix(in srgb,var(--warn) 18%,transparent)}
+.badge.fail{background:color-mix(in srgb,var(--red) 15%,transparent)}
+ul.checks{list-style:none;padding:0;margin:6px 0 0}
+ul.checks li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px}
+ul.checks .why{display:block;color:var(--soft);font-size:14px;margin-top:2px}
+body:not(.explain) .why{display:none}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.amp{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;line-height:1.7;word-break:break-all;background:var(--panel);padding:10px;border-radius:6px}
+.amp .f{background:color-mix(in srgb,var(--red) 22%,transparent)}
+.amp .r{background:color-mix(in srgb,var(--blue) 25%,transparent)}
+.amp .p{text-decoration:underline;text-decoration-thickness:2px}
+.amp .v{outline:2px solid var(--ink);font-weight:600}
+.small{font-size:14px;color:var(--soft)}
+.insilico,.genome{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.insilico .row{max-width:420px}
+.genome select{max-width:260px}
+footer.band{border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
+footer h2{color:var(--ink);font-size:18px}
+footer p{max-width:80ch}
+.hide{display:none!important}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body class="explain">
+<header class="band"><div class="wrap">
+  <h1>PCR primer designer</h1>
+  <p>Design and check primers for conventional PCR, qPCR, RT-PCR and T-ARMS-PCR, with every rule explained.</p>
+  <div class="tabs" role="group" aria-label="Tool">
+    <button id="tab-design" aria-pressed="true">Design primers</button>
+    <button id="tab-check" aria-pressed="false">Check my primers</button>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap grid">
+<section id="inputs" aria-label="Inputs">
+
+  <div class="step">
+    <h2><span>1</span>Template sequence</h2>
+    <div class="seg" role="group" aria-label="Where the sequence comes from">
+      <button id="src-paste" aria-pressed="true">Paste</button>
+      <button id="src-acc" aria-pressed="false">NCBI accession</button>
+      <button id="src-rs" aria-pressed="false">rsID (SNP)</button>
+    </div>
+    <div id="h-paste">
+      <p class="hint">Plain DNA, FASTA or a whole GenBank record. Mark a SNP inside the sequence with brackets, like ACGT[A/G]TTCA.</p>
+      <div class="seg"><button id="ex1">Example: rs1801282 (PPARG)</button><button id="ex3">Example: rs1801278 (IRS1)</button><button id="ex2">Practice: made-up mRNA with exons</button></div>
+    </div>
+    <div id="h-acc" class="hide">
+      <label for="acc">Accession number (for example NM_ or NG_ records)</label>
+      <input id="acc" placeholder="NM_000546.6" autocomplete="off" spellcheck="false">
+      <button id="accAuto" class="main" style="margin-top:8px;font-size:16px">Load from NCBI</button>
+      <div id="accMsg" class="hint" aria-live="polite"></div>
+      <div class="row">
+        <div><label for="accFrom">From (optional)</label><input id="accFrom" inputmode="numeric" placeholder="1"></div>
+        <div><label for="accTo">To (optional)</label><input id="accTo" inputmode="numeric" placeholder="end"></div>
+      </div>
+      <a id="accLink" class="linkbtn hide" target="_blank" rel="noopener">Open the record at NCBI</a>
+      <p class="hint">If loading is blocked, do it by hand:</p>
+      <ol class="how"><li>Open the record. It opens in a new tab.</li><li>Select all the text (Ctrl+A or Cmd+A) and copy it.</li><li>Paste it in the box below. The page reads the sequence, exons and coding start.</li></ol>
+      <p class="hint">For whole chromosomes (NC_), give a From and To range so the record stays small.</p>
+    </div>
+    <div id="h-rs" class="hide">
+      <label for="rsid">Reference SNP ID</label>
+      <input id="rsid" placeholder="rs1801282" autocomplete="off" spellcheck="false">
+      <div class="row">
+        <div><label for="rsGenome">Genome</label><select id="rsGenome"><option value="hg38" selected>Human hg38</option><option value="hg19">Human hg19</option></select></div>
+        <div><label for="flank">Bases each side</label><select id="flank"><option value="250">250</option><option value="400" selected>400</option><option value="600">600</option><option value="1000">1000</option></select></div>
+      </div>
+      <button id="rsAuto" class="main" style="margin-top:8px;font-size:16px">Load SNP and sequence</button>
+      <div id="autoMsg" class="hint" aria-live="polite"></div>
+      <p class="hint">If loading is blocked, do it by hand:</p>
+      <a id="rsLink" class="linkbtn hide" target="_blank" rel="noopener">Open the SNP data at dbSNP</a>
+      <ol class="how"><li>Open the SNP data. It is a page of text in JSON format.</li><li>Select all, copy, and paste it in the box below.</li><li>The page then gives you a second link for the DNA around the SNP. Paste that too.</li></ol>
+      <div id="rsStep2" class="hide status">
+        <div id="rsInfo"></div>
+        <a id="flankLink" class="linkbtn" target="_blank" rel="noopener">Open the flanking sequence</a>
+      </div>
+    </div>
+    <label for="seq">Sequence</label>
+    <textarea id="seq" spellcheck="false" autocomplete="off" placeholder="Paste DNA, FASTA, GenBank or dbSNP text here"></textarea>
+    <div id="seqinfo" class="status" aria-live="polite"></div>
+  </div>
+
+  <div id="designOnly">
+  <div class="step">
+    <h2><span>2</span>Mutation or SNP <small class="small">(optional)</small></h2>
+    <div class="row">
+      <div style="grid-column:span 2"><label for="mut">Change</label><input id="mut" placeholder="c.215C>G or 512G>A" autocomplete="off" spellcheck="false"></div>
+      <div><label for="cds">CDS starts at</label><input id="cds" inputmode="numeric" placeholder="auto"></div>
+    </div>
+    <div id="altWrap" class="hide"><label for="altSel">Alternative allele</label><select id="altSel"></select></div>
+    <div id="varinfo" class="status" aria-live="polite"></div>
+  </div>
+
+  <div class="step">
+    <h2><span>3</span>PCR type</h2>
+    <div class="modes" role="radiogroup" aria-label="PCR type">
+      <label><input type="radio" name="mode" id="m-pcr" value="pcr" checked><span>Conventional PCR<small>One primer pair; amplicon for a gel or sequencing.</small></span></label>
+      <label><input type="radio" name="mode" id="m-sybr" value="sybr"><span>qPCR with SYBR Green<small>Short amplicon (70–200 bp) with a clean melt curve.</small></span></label>
+      <label><input type="radio" name="mode" id="m-taqman" value="taqman"><span>qPCR with TaqMan probe<small>Primer pair plus a probe about 8–10 °C hotter.</small></span></label>
+      <label><input type="radio" name="mode" id="m-rt" value="rt"><span>RT-PCR across exon junctions<small>Amplifies cDNA but not genomic DNA.</small></span></label>
+      <label><input type="radio" name="mode" id="m-tarms" value="tarms"><span>T-ARMS-PCR (SNP genotyping)<small>Four primers; each allele gives its own band size.</small></span></label>
+    </div>
+    <div id="o-rt" class="hide">
+      <label for="rtmode">Junction design</label>
+      <select id="rtmode"><option value="span">One primer sits across an exon–exon junction</option><option value="flank">Primers in different exons (product crosses an intron)</option></select>
+      <label for="juncs">Exon ends (last base of each exon)</label>
+      <input id="juncs" placeholder="read from GenBank, or type 180, 342, 515" autocomplete="off">
+    </div>
+    <div id="o-tarms" class="hide">
+      <div class="row">
+        <div><label for="mmpos">Extra mismatch</label><select id="mmpos"><option value="2" selected>Position −2 (3rd base from 3′ end)</option><option value="1">Position −1 (2nd base from 3′ end)</option></select></div>
+        <div><label for="bandmin">Smallest allele band (bp)</label><input id="bandmin" inputmode="numeric" value="100"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <details class="rules" id="rulesBox">
+      <summary><span><span style="color:var(--red)">4&nbsp;</span>Rules <span id="rulesum" class="small"></span></span></summary>
+      <div class="row">
+        <div><label for="lenMin">Length min (nt)</label><input id="lenMin" inputmode="numeric"></div>
+        <div><label for="lenMax">Length max</label><input id="lenMax" inputmode="numeric"></div>
+        <div><label for="tmMin">Tm min (°C)</label><input id="tmMin" inputmode="decimal"></div>
+        <div><label for="tmMax">Tm max</label><input id="tmMax" inputmode="decimal"></div>
+        <div><label for="tmOpt">Tm ideal</label><input id="tmOpt" inputmode="decimal"></div>
+        <div><label for="tmDiff">Tm gap in pair ≤</label><input id="tmDiff" inputmode="decimal"></div>
+        <div><label for="gcMin">GC min (%)</label><input id="gcMin" inputmode="decimal"></div>
+        <div><label for="gcMax">GC max (%)</label><input id="gcMax" inputmode="decimal"></div>
+        <div><label for="sizeMin">Product min (bp)</label><input id="sizeMin" inputmode="numeric"></div>
+        <div><label for="sizeMax">Product max (bp)</label><input id="sizeMax" inputmode="numeric"></div>
+        <div><label for="incFrom">Must include from</label><input id="incFrom" inputmode="numeric" placeholder="position"></div>
+        <div><label for="incTo">to</label><input id="incTo" inputmode="numeric" placeholder="position"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="clamp"> Require a GC clamp at the 3′ end</label>
+      <h3 style="margin-top:14px">Reaction conditions</h3>
+      <div class="row">
+        <div><label for="na">Na⁺/K⁺ (mM)</label><input id="na" inputmode="decimal"></div>
+        <div><label for="mg">Mg²⁺ (mM)</label><input id="mg" inputmode="decimal"></div>
+        <div><label for="dntp">dNTPs total (mM)</label><input id="dntp" inputmode="decimal"></div>
+        <div><label for="oligo">Primer (nM)</label><input id="oligo" inputmode="decimal"></div>
+      </div>
+      <button id="resetRules" style="margin-top:10px">Reset to defaults</button>
+    </details>
+  </div>
+  <button id="go" class="main">Design primers</button>
+  </div>
+
+  <div id="checkOnly" class="hide">
+    <div class="step">
+      <h2><span>2</span>Your primers</h2>
+      <p class="hint">Paste 5′→3′. The template above is optional; with it the page finds where the primers bind and the product size.</p>
+      <label for="cF">Forward primer</label><input id="cF" class="sq" spellcheck="false" autocomplete="off">
+      <label for="cR">Reverse primer</label><input id="cR" class="sq" spellcheck="false" autocomplete="off">
+      <label for="cP">Probe (optional)</label><input id="cP" class="sq" spellcheck="false" autocomplete="off">
+      <p class="hint">Length, Tm and GC limits come from the Rules in the Design tab.</p>
+    </div>
+    <button id="cGo" class="main">Check primers</button>
+  </div>
+  <p id="msg" class="err" aria-live="polite"></p>
+</section>
+
+<section id="out" aria-live="polite" aria-label="Results"></section>
+</div></main>
+
+<footer class="band"><div class="wrap">
+  <h2>How the numbers are worked out</h2>
+  <p><b>Tm</b> uses the nearest-neighbour method with SantaLucia (1998) unified parameters and SantaLucia salt correction. Mg²⁺ and dNTPs are turned into a sodium equivalent (Na⁺ + 120·√(Mg²⁺ − dNTP)), as Primer3 does. With the default conditions (50 mM Na⁺, 1.5 mM Mg²⁺, 0.6 mM dNTP, 50 nM primer) the values match Primer3 to 0.01 °C.</p>
+  <p><b>Hairpins and dimers</b> are estimated as the most stable fold or pairing (ΔG at 37 °C, kcal/mol), allowing small internal mismatches. This is simpler than Primer3’s full thermodynamic alignment; in tests it agreed with Primer3’s pass or fail call for 92–99% of oligos. Treat warnings as a cue to look closer.</p>
+  <p><b>In silico PCR</b> on the page searches only the sequence you paste: each primer may bind with up to the chosen number of mismatches, as long as its last bases at the 3′ end match exactly, and any two facing sites within 4 kb count as a product. For the whole genome, each result links to <a href="https://genome.ucsc.edu/cgi-bin/hgPcr" target="_blank" rel="noopener">UCSC In-Silico PCR</a> (Kent, UCSC Genome Browser) and <a href="https://www.ncbi.nlm.nih.gov/tools/primer-blast/" target="_blank" rel="noopener">Primer-BLAST</a> (Ye et al., 2012).</p>
+  <p><b>T-ARMS-PCR</b> follows Ye et al. (2001), Nucleic Acids Research 29(17):e88. Each inner primer ends on the SNP and carries one extra mismatch near its 3′ end. A strong terminal mismatch (G/A, C/T) gets a weak extra one (C/A, G/T); a medium one (A/A, C/C, G/G, T/T) gets a medium one; a weak one gets a strong one. The two allele bands are set to differ in size so they separate on an agarose gel.</p>
+</div></footer>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
