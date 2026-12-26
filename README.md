@@ -1,4 +1,4 @@
-# Habib primer designer
+# Habib PCR primer designer tool
 
 A browser tool for designing and checking PCR primers, for laboratory science students and researchers.
 
