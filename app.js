@@ -149,7 +149,11 @@ async function rsViaUCSC(rs, F, genome) {
   const t = await getJSON(`${UCSC_API}/getData/track?genome=${genome};track=dbSnp155;chrom=${chrom};start=${+a - 1};end=${+b}`);
   const rec = (t.dbSnp155 || []).find(r => r.name === rs);
   if (!rec) throw new Error(`${rs} has no dbSNP record in ${genome}`);
-  const ref = rec.ref.toUpperCase(), alts = rec.alts.split(',').map(z => z.trim().toUpperCase()).filter(Boolean);
+  const ref = rec.ref.toUpperCase(); let alts = rec.alts.split(',').map(z => z.trim().toUpperCase()).filter(Boolean);
+  // put the allele that dbSNP's frequency sources most often call the minor (or major non-reference) allele first
+  const tally = {};
+  for (const f of ['minorAllele', 'majorAllele']) for (const a of String(rec[f] || '').split(',')) { const b = a.trim().toUpperCase(); if (b && b !== ref && alts.includes(b)) tally[b] = (tally[b] || 0) + 1; }
+  alts = alts.slice().sort((x, y) => (tally[y] || 0) - (tally[x] || 0));
   const st = Math.max(0, rec.chromStart - F), en = rec.chromEnd + F;
   const q = await getJSON(`${UCSC_API}/getData/sequence?genome=${genome};chrom=${chrom};start=${st};end=${en}`);
   const dna = (q.dna || '').toUpperCase(), off = rec.chromStart - st;
@@ -499,7 +503,7 @@ function renderTarms(res, o, seq) {
     S.csv = ''; return;
   }
   const sel = Math.min(S.sel, sets.length - 1), s = sets[sel], rules = o.rules, cond = o.cond, v = S.result.variant;
-  const an = (pr, inner) => { const a = PD.analyze(pr.seq, rules, cond, inner ? { clamp: false, lenRange: [rules.lenMin, Math.max(rules.lenMax + 5, 30)], tmRange: [rules.tmMin, rules.tmMax + 5], skipGC: true } : { tmRange: [rules.tmMin, rules.tmMax + 5] }); return a; };
+  const an = (pr, inner) => { const a = PD.analyze(pr.seq, rules, cond, inner ? { clamp: false, lenRange: [Math.max(15, rules.lenMin - 3), Math.max(rules.lenMax + 5, 30)], tmRange: [rules.tmMin, rules.tmMax + 5], skipGC: true } : { tmRange: [rules.tmMin, rules.tmMax + 5] }); return a; };
   const FO = an(s.fo), RO = an(s.ro), FI = an(s.fi, true), RI = an(s.ri, true);
   for (const [a, pr] of [[FI, s.fi], [RI, s.ri]]) {
     a.tm = pr.tm; const c = a.checks.find(k => k.id === 'tm'), lo = rules.tmMin, hi = rules.tmMax + 5;
