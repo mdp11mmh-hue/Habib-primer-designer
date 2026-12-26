@@ -2,7 +2,7 @@
 
 A browser tool for designing and checking PCR primers, for laboratory science students and researchers.
 
-**Open the tool:** https://mdp11mmh-hue.github.io/habib-primer-designer/
+**Open the tool:** https://mdp11mmh-hue.github.io/Habib-primer-designer/
 
 ## What it does
 
