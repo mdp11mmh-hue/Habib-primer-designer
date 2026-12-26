@@ -752,4 +752,5 @@ setMode('pcr', true);
 ruleSummary();
 showEmpty();
 $('clearAll').addEventListener('click', clearAll);
+$('copyCite').addEventListener('click', () => copy($('citeText').textContent, $('copyCite')));
 }

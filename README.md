@@ -12,11 +12,26 @@ A browser tool for designing and checking PCR primers, for laboratory science st
 - **In silico PCR:** a virtual PCR on the loaded sequence (both strands; for T-ARMS, on each allele), plus one-click checks against the whole genome in UCSC In-Silico PCR and Primer-BLAST.
 - **Export:** copy primers as text or CSV.
 
+## How to cite
+
+Habibullah MM. Habib PCR primer designer tool [software]. Version 1.0.0. Jazan University; 2026. Available from: https://mdp11mmh-hue.github.io/Habib-primer-designer/
+
+GitHub's **Cite this repository** button (from `CITATION.cff`) gives the same citation in APA and BibTeX.
+
+## Author
+
+Mahmoud M. Habibullah, Department of Medical Laboratory Technology, College of Nursing and Health Sciences, Jazan University, Jazan, Saudi Arabia. mhabibullah@jazanu.edu.sa · ORCID [0000-0002-4155-3379](https://orcid.org/0000-0002-4155-3379)
+
+## Disclaimer
+
+For research and teaching only. This tool is not a medical device and is not for clinical diagnosis. Primer designs and in silico results are predictions: confirm every assay in the laboratory. Provided as is, without warranty of any kind.
+
 ## Methods
 
 - Tm: nearest-neighbour, SantaLucia (1998) unified parameters with SantaLucia salt correction and Mg²⁺/dNTP converted to a Na⁺ equivalent, as in Primer3 (matches Primer3 values).
 - Hairpins and dimers: simplified ΔG estimate at 37 °C (agrees with Primer3's pass/fail call for 92–99% of tested oligos).
 - T-ARMS-PCR: Ye S. et al. (2001) Nucleic Acids Research 29(17):e88, with the extra mismatch at −2 by default.
+- Data: UCSC Genome Browser (dbSNP 155 track) and NCBI dbSNP / E-utilities. Genome checks link to UCSC In-Silico PCR and Primer-BLAST (Ye J. et al. 2012, BMC Bioinformatics 13:134). No third-party code is included.
 
 ## Files
 

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this tool, please cite it as below."
+title: "Habib PCR primer designer tool"
+type: software
+version: 1.0.0
+date-released: 2026-12-26
+url: "https://mdp11mmh-hue.github.io/Habib-primer-designer/"
+repository-code: "https://github.com/mdp11mmh-hue/Habib-primer-designer"
+authors:
+  - family-names: Habibullah
+    given-names: Mahmoud M.
+    email: mhabibullah@jazanu.edu.sa
+    orcid: "https://orcid.org/0000-0002-4155-3379"
+    affiliation: "Department of Medical Laboratory Technology, College of Nursing and Health Sciences, Jazan University, Jazan, Saudi Arabia"
+keywords:
+  - PCR
+  - primer design
+  - qPCR
+  - T-ARMS-PCR
+  - SNP genotyping
+  - in silico PCR
