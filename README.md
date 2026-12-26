@@ -14,7 +14,7 @@ A browser tool for designing and checking PCR primers, for laboratory science st
 
 ## How to cite
 
-Habibullah MM. Habib PCR primer designer tool [software]. Version 1.0.0. Jazan University; 2026. Available from: https://mdp11mmh-hue.github.io/Habib-primer-designer/
+Habibullah MM. Habib PCR primer designer tool [software]. Version 1.0.0. Jazan University; 2026. doi:10.5281/zenodo.25659132. Available from: https://mdp11mmh-hue.github.io/Habib-primer-designer/
 
 GitHub's **Cite this repository** button (from `CITATION.cff`) gives the same citation in APA and BibTeX.
 
