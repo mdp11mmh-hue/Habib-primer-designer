@@ -90,6 +90,24 @@ body:not(.explain) .why{display:none}
 .amp .p{text-decoration:underline;text-decoration-thickness:2px}
 .amp .v{outline:2px solid var(--ink);font-weight:600}
 .small{font-size:14px;color:var(--soft)}
+.runstatus{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-weight:600;background:var(--panel)}
+.runstatus.done{color:var(--ok)}.runstatus.busy{color:var(--blue)}.runstatus.error{color:var(--red)}
+.runstatus span{color:var(--ink)}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.qc{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:15px;padding:4px 10px 4px 6px;border-radius:20px;white-space:nowrap}
+.qc.pass{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.qc.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.qc.fail{color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+.qc span{color:var(--ink)}
+.qcline{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
+.qcbtn{display:inline-flex;align-items:center;gap:6px}
+.qcbtn.pass svg{color:var(--ok)}.qcbtn.warn svg{color:var(--warn)}.qcbtn.fail svg{color:var(--red)}
+.pairs button[aria-pressed=true] svg{color:#fff}
+.seqhead{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-top:8px}
+.seqhead label{margin:0}
+.empty{border:2px dashed var(--line);border-radius:12px;padding:28px 22px}
+.empty h2{margin-bottom:6px}
 .insilico,.genome{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 .insilico .row{max-width:420px}
 .genome select{max-width:260px}
@@ -157,7 +175,7 @@ footer p{max-width:80ch}
         <a id="flankLink" class="linkbtn" target="_blank" rel="noopener">Open the flanking sequence</a>
       </div>
     </div>
-    <label for="seq">Sequence</label>
+    <div class="seqhead"><label for="seq">Sequence</label><button id="clearAll" type="button">Clear my work</button></div>
     <textarea id="seq" spellcheck="false" autocomplete="off" placeholder="Paste DNA, FASTA, GenBank or dbSNP text here"></textarea>
     <div id="seqinfo" class="status" aria-live="polite"></div>
   </div>
@@ -241,19 +259,20 @@ footer p{max-width:80ch}
   <p id="msg" class="err" aria-live="polite"></p>
 </section>
 
-<section id="out" aria-live="polite" aria-label="Results"></section>
+<section aria-label="Results"><div id="runStatus" class="runstatus" role="status" aria-live="polite" hidden></div><div id="out"></div></section>
 </div></main>
 
 <footer class="band"><div class="wrap">
   <h2>How the numbers are worked out</h2>
   <p><b>Tm</b> uses the nearest-neighbour method with SantaLucia (1998) unified parameters and SantaLucia salt correction. Mg²⁺ and dNTPs are turned into a sodium equivalent (Na⁺ + 120·√(Mg²⁺ − dNTP)), as Primer3 does. With the default conditions (50 mM Na⁺, 1.5 mM Mg²⁺, 0.6 mM dNTP, 50 nM primer) the values match Primer3 to 0.01 °C.</p>
   <p><b>Hairpins and dimers</b> are estimated as the most stable fold or pairing (ΔG at 37 °C, kcal/mol), allowing small internal mismatches. This is simpler than Primer3’s full thermodynamic alignment; in tests it agreed with Primer3’s pass or fail call for 92–99% of oligos. Treat warnings as a cue to look closer.</p>
+  <p><b>Privacy</b>: the page runs entirely in your browser. Sequences, settings and results are not saved and are not sent to any server, so other people who open the tool cannot see your work, and reloading the page starts clean. When you load an rsID or accession, only that ID is sent to UCSC or NCBI to fetch the sequence.</p>
   <p><b>In silico PCR</b> on the page searches only the sequence you paste: each primer may bind with up to the chosen number of mismatches, as long as its last bases at the 3′ end match exactly, and any two facing sites within 4 kb count as a product. For the whole genome, each result links to <a href="https://genome.ucsc.edu/cgi-bin/hgPcr" target="_blank" rel="noopener">UCSC In-Silico PCR</a> (Kent, UCSC Genome Browser) and <a href="https://www.ncbi.nlm.nih.gov/tools/primer-blast/" target="_blank" rel="noopener">Primer-BLAST</a> (Ye et al., 2012).</p>
   <p><b>T-ARMS-PCR</b> follows Ye et al. (2001), Nucleic Acids Research 29(17):e88. Each inner primer ends on the SNP and carries one extra mismatch near its 3′ end. A strong terminal mismatch (G/A, C/T) gets a weak extra one (C/A, G/T); a medium one (A/A, C/C, G/G, T/T) gets a medium one; a weak one gets a strong one. The two allele bands are set to differ in size so they separate on an agarose gel.</p>
 </div></footer>
 
-<script src="engine.js?v=2"></script>
-<script src="app.js?v=2"></script>
-<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+<script src="engine.js?v=3"></script>
+<script src="app.js?v=3"></script>
+
 </body>
 </html>

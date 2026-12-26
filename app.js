@@ -7,10 +7,10 @@ const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi';
 const MAXLEN = 50000;
 
 const S = { parsed: null, snp: null, variant: null, result: null, sel: 0, mode: 'pcr', tab: 'design', check: null };
-const store = {
-  get(k, d) { try { const v = localStorage.getItem('pd.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('pd.' + k, JSON.stringify(v)); } catch (e) {} }
-};
+// Privacy: nothing is saved in the browser or sent to a server; settings live only while the page is open.
+const MEM = {};
+const store = { get(k, d) { return k in MEM ? MEM[k] : d; }, set(k, v) { MEM[k] = v; } };
+try { Object.keys(localStorage).filter(k => k.startsWith('pd.')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 
 /* ---------- rules ---------- */
 const RULE_IDS = ['lenMin', 'lenMax', 'tmMin', 'tmMax', 'tmOpt', 'tmDiff', 'gcMin', 'gcMax'];
@@ -172,7 +172,7 @@ async function autoRs() {
   const m = $('rsid').value.trim().match(/^rs?(\d+)$/i), box = $('autoMsg');
   if (!m) { box.innerHTML = '<span class="err">Type an rsID like rs1801282.</span>'; return; }
   const rs = 'rs' + m[1], F = +$('flank').value, genome = $('rsGenome').value;
-  box.textContent = `Looking up ${rs}…`; $('rsAuto').disabled = true;
+  box.textContent = `Looking up ${rs}…`; $('rsAuto').disabled = true; setStatus('busy', `Loading ${rs}…`);
   let r = null, errs = [];
   try { r = await rsViaUCSC(rs, F, genome); } catch (e) { errs.push('UCSC: ' + e.message); }
   if (!r && genome === 'hg38') { try { r = await rsViaNCBI(rs, F); } catch (e) { errs.push('NCBI: ' + e.message); } }
@@ -182,8 +182,9 @@ async function autoRs() {
     box.innerHTML = blocked
       ? '<span class="err">This copy of the page can’t connect to UCSC or NCBI (claude.ai blocks it). Use the steps below, or open the hosted copy of the tool.</span>'
       : `<span class="err">Couldn’t load ${esc(rs)}: ${esc(errs.join('; '))}.</span>`;
-    rsLink(); return;
+    rsLink(); setStatus('error', `Could not load ${rs}`); return;
   }
+  setStatus('done', `Loaded ${rs} at ${clock()}. Choose a PCR type and press Design.`);
   S.snp = null; $('rsStep2').classList.add('hide');
   const fasta = `>${r.label} (${r.ref}/${r.alts.join('/')})\n` + wrap60(r.before) + `\n[${r.ref}/${r.alts.join('/')}]\n` + wrap60(r.after);
   $('seq').value = fasta; $('mut').value = ''; onSeq();
@@ -199,7 +200,7 @@ async function autoAcc() {
   try {
     const t = await getText(u, 30000);
     if (!/^LOCUS/m.test(t)) throw new Error('NCBI did not return a GenBank record');
-    $('seq').value = t; onSeq(); box.textContent = `Loaded ${a}.`;
+    $('seq').value = t; onSeq(); box.textContent = `Loaded ${a}.`; setStatus('done', `Loaded ${a} at ${clock()}. Choose a PCR type and press Design.`);
   } catch (e) {
     box.innerHTML = /Failed to fetch|NetworkError|Load failed|aborted/i.test(e.message)
       ? '<span class="err">This copy of the page can’t connect to NCBI (claude.ai blocks it). Use the link and steps below.</span>'
@@ -262,7 +263,7 @@ function run(quiet) {
     if (!S.variant) { $('msg').textContent = 'T-ARMS-PCR needs a SNP. Mark it with [A/G] brackets, the change box in step 2, or an rsID.'; return; }
     o.mmPos = +$('mmpos').value; o.bandMin = num('bandmin', 100);
   }
-  $('go').disabled = true; $('go').textContent = 'Designing…';
+  $('go').disabled = true; $('go').textContent = 'Designing…'; setStatus('busy', 'Designing primers…');
   saveForm();
   setTimeout(() => {
     let res;
@@ -270,6 +271,9 @@ function run(quiet) {
     S.result = { res, o, seq: p.seq, variant: S.variant }; S.sel = 0;
     setMode(mode, true); $('go').disabled = false;
     render();
+    if (res.error) setStatus('error', 'Stopped: ' + res.error);
+    else if ((res.pairs && !res.pairs.length) || (res.sets && !res.sets.length)) setStatus('error', 'Finished, but no primers fitted. See the notes below.');
+    else setStatus('done', `Finished at ${clock()}: ${res.sets ? res.sets.length + ' T-ARMS set' + (res.sets.length > 1 ? 's' : '') : res.pairs.length + ' primer pair' + (res.pairs.length > 1 ? 's' : '')} ready`);
     if (!quiet && window.innerWidth < 1040) $('out').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, 30);
 }
@@ -320,6 +324,53 @@ function isPairHTML(x, seq, size) {
   return `<div class="insilico"><h3>Confirm the product: in silico PCR</h3>
     <p class="why">The page runs a virtual PCR on your sequence: it finds every place each primer can bind on both strands, then every product two facing sites can make (up to 4 kb). Extra products mean the primers could also amplify something else, including F+F or R+R products.</p>
     ${isControls(false)}${verdict}${prodTable(x.res.products, x.exp)}</div>`;
+}
+
+
+/* ---------- status and QC icons ---------- */
+const ICON = {
+  done: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6.5 12.5l3.5 3.5 7.5-8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  busy: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" class="spin"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
+  error: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  qc: { pass: '<path d="M8 12.5l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+        warn: '<path d="M12 7.5v5.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.3" r="1.4" fill="#fff"/>',
+        fail: '<path d="M9 9l6 6M15 9l-6 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>' }
+};
+function qcIcon(st, size = 22) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 1.8l8.5 3.2v6.3c0 5.4-3.6 9.6-8.5 11-4.9-1.4-8.5-5.6-8.5-11V5z" fill="currentColor"/>${ICON.qc[st]}</svg>`;
+}
+const QC_WORD = { pass: 'QC passed', warn: 'QC: check', fail: 'QC failed' };
+function qcBadge(q, detail) {
+  return `<span class="qc ${q.st}" title="${esc(detail || '')}">${qcIcon(q.st)}<span>${QC_WORD[q.st]}</span></span>`;
+}
+function qcOf(checks, extraFail, extraWarn) {
+  const f = checks.filter(c => c.status === 'fail').length + (extraFail ? 1 : 0);
+  const w = checks.filter(c => c.status === 'warn').length + (extraWarn ? 1 : 0);
+  return { st: f ? 'fail' : w ? 'warn' : 'pass', f, w, n: checks.length + (extraFail != null ? 1 : 0) };
+}
+function setStatus(kind, text) {
+  const el = $('runStatus'); if (!el) return;
+  el.className = 'runstatus ' + kind;
+  el.innerHTML = (kind === 'busy' ? ICON.busy : kind === 'error' ? ICON.error : ICON.done) + `<span>${esc(text)}</span>`;
+  el.hidden = false;
+}
+function clock() { const d = new Date(); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function showEmpty() {
+  $('out').innerHTML = `<div class="empty"><h2>Your results will appear here</h2>
+    <p>Load a sequence in step 1, or tap one of the examples, then press <b>Design</b>.</p>
+    <p class="small">Everything runs inside your own browser. Your sequences and results are not saved and are not sent to a server, so nobody else can see your work. Only an rsID or accession you choose to load is looked up at UCSC or NCBI.</p></div>`;
+  const st = $('runStatus'); if (st) st.hidden = true;
+}
+function clearAll() {
+  $('seq').value = ''; $('mut').value = ''; $('cds').value = ''; delete $('cds').dataset.touched;
+  $('rsid').value = ''; $('acc').value = ''; $('accFrom').value = ''; $('accTo').value = '';
+  ['autoMsg', 'accMsg', 'msg'].forEach(id => { const e = $(id); if (e) e.textContent = ''; });
+  $('cF').value = ''; $('cR').value = ''; $('cP').value = '';
+  S.snp = null; S.result = null; S.check = null; S.A = null; S.csv = S.txt = S.amp = '';
+  for (const k in MEM) delete MEM[k];
+  $('rsStep2').classList.add('hide');
+  setDefaults(); $('m-pcr').checked = true; setMode('pcr'); ruleSummary(); onSeq(); showEmpty();
+  try { navigator.clipboard && navigator.clipboard.writeText(''); } catch (e) {}
 }
 
 /* ---------- rendering helpers ---------- */
@@ -447,19 +498,20 @@ function render() {
       ? `The primers sit in different exons with the junction after base ${fmt(p.jn.J + 1)} between them. Genomic DNA would also contain the intron, so its product is much longer or absent.`
       : `The ${p.jn.primer === 'F' ? 'forward' : 'reverse'} primer sits across the exon junction after base ${fmt(p.jn.J + 1)}, so it can only bind spliced cDNA, not genomic DNA.`;
   }
-  const allPass = [...x.fa.checks, ...x.ra.checks, ...x.pc.checks, ...(x.pa ? x.pa.checks : [])].filter(c => c.status === 'fail').length;
+  A.forEach(a => { a.qc = qcOf([...a.fa.checks, ...a.ra.checks, ...a.pc.checks, ...(a.pa ? a.pa.checks : [])], !a.is.hit, a.is.extra > 0); });
+  const allPass = x.qc.f;
   out.innerHTML = `
   <div class="reshead"><h2>${A.length} primer pair${A.length > 1 ? 's' : ''} for ${esc(modeName)}</h2>
     <div class="tools"><label class="chk"><input type="checkbox" id="explain" ${document.body.classList.contains('explain') ? 'checked' : ''}> Explanations</label>
     <button id="copyCsv">Copy CSV</button><button id="copyTxt">Copy primers</button></div></div>
   ${res.relaxed ? '<div class="notice">No pair met every rule, so these are the closest options. Failed checks are marked; consider changing the rules or the template.</div>' : ''}
-  <div class="pairs" role="group" aria-label="Choose a primer pair">${A.map((a, i) => `<button data-sel="${i}" aria-pressed="${i === sel}">Pair ${i + 1} · ${a.p.size} bp</button>`).join('')}</div>
+  <div class="pairs" role="group" aria-label="Choose a primer pair">${A.map((a, i) => `<button data-sel="${i}" aria-pressed="${i === sel}" class="qcbtn ${a.qc.st}" aria-label="Pair ${i + 1}, ${a.p.size} bp, ${QC_WORD[a.qc.st]}">${qcIcon(a.qc.st, 18)}Pair ${i + 1} · ${a.p.size} bp</button>`).join('')}</div>
   <div class="fig">
     <div class="figbox"><h3>Where pair ${sel + 1} binds on your ${fmt(seq.length)} bp template</h3>${mapSVG(seq, items, juncs, R.variant)}</div>
     <div class="figbox"><h3>Expected gel from in silico PCR, 2% agarose</h3>${gelSVG(lanes, 'Simulated gel of all primer pairs')}</div>
   </div>
   <div class="card">
-    <h3>Pair ${sel + 1}${allPass ? ` <span class="badge fail">${allPass} failed check${allPass > 1 ? 's' : ''}</span>` : ' <span class="badge pass">All checks met or close</span>'}</h3>
+    <div class="qcline">${qcBadge(x.qc)}<span><b>Pair ${sel + 1}</b>: ${x.qc.n - x.qc.f - x.qc.w} of ${x.qc.n} QC checks passed${x.qc.w ? `, ${x.qc.w} to check` : ''}${x.qc.f ? `, ${x.qc.f} failed` : ''}, including the in silico PCR.</span></div>
     <div class="facts">
       <div><b>${p.size} bp</b>product, ${fmt(p.f.start + 1)}–${fmt(p.r.end + 1)}</div>
       <div><b>${ta} °C</b>suggested annealing start</div>
@@ -530,6 +582,7 @@ function renderTarms(res, o, seq) {
     { label: 'Allele bands separate on a gel', status: 'pass', value: `${s.bandF} vs ${s.bandR} bp`, why: 'The two allele-specific bands must differ enough in size to tell apart on 2–3% agarose.' },
     { label: 'Control band', status: 'pass', value: s.outer + ' bp', why: 'The outer primers always make this band. It shows the PCR worked, even if one allele is missing.' }
   ];
+  const qc = qcOf([...notes, ...FO.checks, ...RO.checks, ...FI.checks, ...RI.checks], !(okX && okY), false);
   out.innerHTML = `
   <div class="reshead"><h2>T-ARMS-PCR set for ${esc(v.label)} (${esc(v.ref)}&gt;${esc(v.alt)})</h2>
     <div class="tools"><label class="chk"><input type="checkbox" id="explain" ${document.body.classList.contains('explain') ? 'checked' : ''}> Explanations</label>
@@ -541,6 +594,7 @@ function renderTarms(res, o, seq) {
     <div class="figbox"><h3>Expected gel for each genotype (in silico PCR)</h3>${gelSVG(lanes, 'Simulated gel for the three genotypes')}</div>
   </div>
   <div class="card">
+    <div class="qcline">${qcBadge(qc)}<span><b>Set ${sel + 1}</b>: ${qc.n - qc.f - qc.w} of ${qc.n} QC checks passed${qc.w ? `, ${qc.w} to check` : ''}${qc.f ? `, ${qc.f} failed` : ''}, including the in silico PCR on both alleles.</span></div>
     <div class="facts">
       <div><b>${s.outer} bp</b>control band (outer F + outer R)</div>
       <div><b>${s.bandF} bp</b>${esc(X)} allele (inner F + outer R)</div>
@@ -608,7 +662,7 @@ function checkPrimers() {
   const cl = s => s.toUpperCase().replace(/[^ACGTU]/g, '').replace(/U/g, 'T');
   const F = cl($('cF').value), R = cl($('cR').value), P = cl($('cP').value);
   if (F.length < 10 && R.length < 10) { $('msg').textContent = 'Paste at least one primer of 10 bases or more.'; return; }
-  S.check = { F, R, P }; renderCheck();
+  S.check = { F, R, P }; renderCheck(); setStatus('done', `Check finished at ${clock()}`);
 }
 function renderCheck() {
   const c = S.check, out = $('out'); if (!c) { out.innerHTML = ''; return; }
@@ -648,7 +702,8 @@ function renderCheck() {
   if (pc) blocks.push(`<div><h3>The pair together</h3>${checkList(pc.checks)}</div>`);
   if (pa) blocks.push(`<div><h3>Probe</h3>${checkList(pa.checks)}</div>`);
   const fails = [fa, ra, pa].filter(Boolean).flatMap(a => a.checks).concat(pc ? pc.checks : []).filter(x => x.status === 'fail').length;
-  out.innerHTML = `<div class="reshead"><h2>${fails ? fails + ' check' + (fails > 1 ? 's' : '') + ' failed' : 'Your primers pass the main checks'}</h2>
+  const cq = qcOf([fa, ra, pa].filter(Boolean).flatMap(a => a.checks).concat(pc ? pc.checks : []));
+  out.innerHTML = `<div class="reshead"><h2>${fails ? fails + ' check' + (fails > 1 ? 's' : '') + ' failed' : 'Your primers pass the main checks'}</h2>${qcBadge(cq)}
     <div class="tools"><label class="chk"><input type="checkbox" id="explain" ${document.body.classList.contains('explain') ? 'checked' : ''}> Explanations</label></div></div>
     ${items.length ? `<div class="fig"><div class="figbox"><h3>Where they bind</h3>${mapSVG(seq, items, null, S.variant)}</div><div class="figbox"><h3>Expected gel</h3>${gelSVG([{ label: 'Product', bands: [size] }], 'Simulated gel')}</div></div>` : ''}
     <div class="card">${bind}
@@ -688,15 +743,13 @@ $('resetRules').addEventListener('click', () => { setDefaults(); ruleSummary(); 
 $('go').addEventListener('click', () => run());
 $('cGo').addEventListener('click', checkPrimers);
 
-// start in a working state with the example
+// start clean: no sequence, no results, default settings
 setDefaults();
-loadForm();
-const savedMode = store.get('form', {}).mode;
-document.body.classList.toggle('explain', store.get('explain', true));
-$('seq').value = example1();
+document.body.classList.add('explain');
+$('seq').value = '';
 onSeq();
 setMode('pcr', true);
-if (savedMode && savedMode !== 'rt' && $('m-' + savedMode)) { $('m-' + savedMode).checked = true; setMode(savedMode, true); }
 ruleSummary();
-run(true);
+showEmpty();
+$('clearAll').addEventListener('click', clearAll);
 }
