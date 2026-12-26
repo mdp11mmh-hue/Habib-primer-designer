@@ -3,6 +3,7 @@ message: "If you use this tool, please cite it as below."
 title: "Habib PCR primer designer tool"
 type: software
 version: 1.0.0
+license: MIT
 date-released: 2026-12-26
 url: "https://mdp11mmh-hue.github.io/Habib-primer-designer/"
 repository-code: "https://github.com/mdp11mmh-hue/Habib-primer-designer"

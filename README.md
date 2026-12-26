@@ -36,3 +36,7 @@ For research and teaching only. This tool is not a medical device and is not for
 ## Files
 
 `index.html` (the page), `engine.js` (calculations and design), `app.js` (the interface). No build step.
+
+## Licence
+
+MIT Licence, © 2026 Mahmoud M. Habibullah. See `LICENSE`. You may use and adapt the tool if you keep the copyright notice; please cite it as above.
