@@ -441,10 +441,11 @@ function ampHTML(seq, a, b, marks) {
   if (buf) out += cur ? `<span class="${cur}">${buf}</span>` : buf;
   return out;
 }
+const sTm = t => (t > 0 ? f1(t) : '–');
 function primerRow(name, a, extra = '') {
-  return `<tr><td>${esc(name)}</td><td class="sq">${extra || esc(a.seq)}</td><td>${a.len}</td><td>${f1(a.tm)}</td><td>${f1(a.gc)}</td><td>${f1(a.hairpin)}</td><td>${f1(a.selfDimer)}</td></tr>`;
+  return `<tr><td>${esc(name)}</td><td class="sq">${extra || esc(a.seq)}</td><td>${a.len}</td><td>${f1(a.tm)}</td><td>${f1(a.gc)}</td><td>${sTm(a.hairpinTm)}</td><td>${sTm(a.selfDimerTm)}</td></tr>`;
 }
-const PT_HEAD = '<thead><tr><th>Primer</th><th>Sequence 5′→3′</th><th>nt</th><th>Tm °C</th><th>GC %</th><th>Hairpin ΔG</th><th>Self-dimer ΔG</th></tr></thead>';
+const PT_HEAD = '<thead><tr><th>Primer</th><th>Sequence 5′→3′</th><th>nt</th><th>Tm °C</th><th>GC %</th><th>Hairpin Tm °C</th><th>Self-dimer Tm °C</th></tr></thead>';
 
 /* ---------- results ---------- */
 function render() {
@@ -520,7 +521,7 @@ function render() {
     </div>
     ${jnote ? `<p>${esc(jnote)}</p>` : ''}
     <div class="scroll"><table class="stack">${PT_HEAD}<tbody>${primerRow('Forward', x.fa)}${primerRow('Reverse', x.ra)}${x.pa ? primerRow('Probe', x.pa) : ''}</tbody></table></div>
-    <p class="small">ΔG in kcal/mol at 37 °C. Positions count from 1 on the sequence you pasted. Anneal 3–5 °C below the lower primer Tm, then adjust with a gradient.</p>
+    <p class="small">Hairpin and self-dimer Tm: the temperature at which half the primers are folded or paired (limit 47 °C, as in Primer3). Positions count from 1 on the sequence you pasted. Anneal 3–5 °C below the lower primer Tm, then adjust with a gradient.</p>
     <div class="cols">
       <div><h3>Forward primer</h3>${checkList(x.fa.checks)}</div>
       <div><h3>Reverse primer</h3>${checkList(x.ra.checks)}</div>
@@ -536,11 +537,11 @@ function render() {
     </details>
   </div>`;
   // CSV
-  const rows = [['Pair', 'Primer', 'Sequence', 'Length', 'Start', 'End', 'Tm_C', 'GC_pct', 'Hairpin_dG', 'SelfDimer_dG', 'Product_bp']];
+  const rows = [['Pair', 'Primer', 'Sequence', 'Length', 'Start', 'End', 'Tm_C', 'GC_pct', 'Hairpin_Tm_C', 'SelfDimer_Tm_C', 'Product_bp']];
   A.forEach((a, i) => {
-    rows.push([i + 1, 'Forward', a.fa.seq, a.fa.len, a.p.f.start + 1, a.p.f.end + 1, f1(a.fa.tm), f1(a.fa.gc), f1(a.fa.hairpin), f1(a.fa.selfDimer), a.p.size]);
-    rows.push([i + 1, 'Reverse', a.ra.seq, a.ra.len, a.p.r.end + 1, a.p.r.start + 1, f1(a.ra.tm), f1(a.ra.gc), f1(a.ra.hairpin), f1(a.ra.selfDimer), a.p.size]);
-    if (a.pa) rows.push([i + 1, 'Probe', a.pa.seq, a.pa.len, a.p.probe.start + 1, a.p.probe.end + 1, f1(a.pa.tm), f1(a.pa.gc), f1(a.pa.hairpin), f1(a.pa.selfDimer), a.p.size]);
+    rows.push([i + 1, 'Forward', a.fa.seq, a.fa.len, a.p.f.start + 1, a.p.f.end + 1, f1(a.fa.tm), f1(a.fa.gc), sTm(a.fa.hairpinTm), sTm(a.fa.selfDimerTm), a.p.size]);
+    rows.push([i + 1, 'Reverse', a.ra.seq, a.ra.len, a.p.r.end + 1, a.p.r.start + 1, f1(a.ra.tm), f1(a.ra.gc), sTm(a.ra.hairpinTm), sTm(a.ra.selfDimerTm), a.p.size]);
+    if (a.pa) rows.push([i + 1, 'Probe', a.pa.seq, a.pa.len, a.p.probe.start + 1, a.p.probe.end + 1, f1(a.pa.tm), f1(a.pa.gc), sTm(a.pa.hairpinTm), sTm(a.pa.selfDimerTm), a.p.size]);
   });
   S.csv = rows.map(r => r.join(',')).join('\n');
   S.txt = A.map((a, i) => `Pair ${i + 1} (${a.p.size} bp)\nF: 5'-${a.fa.seq}-3'\nR: 5'-${a.ra.seq}-3'` + (a.pa ? `\nProbe: 5'-${a.pa.seq}-3'` : '')).join('\n\n');
@@ -578,7 +579,7 @@ function renderTarms(res, o, seq) {
   const mmTxt = (pr, al, oth) => `${pr.termCls} terminal mismatch against the ${oth} allele, so a ${pr.extraCls} extra mismatch was added`;
   const notes = [
     { label: 'Tm spread across all four primers', status: s.spread <= 5 ? 'pass' : 'warn', value: f1(s.spread) + ' °C', why: 'All four primers work in one tube at one annealing temperature, so their Tm values should be close.' },
-    { label: 'Strongest primer-dimer among the four', status: s.worstDimer >= -6 ? 'pass' : s.worstDimer >= -9 ? 'warn' : 'fail', value: f1(s.worstDimer) + ' kcal/mol', why: 'With four primers there are six possible pairings; none should be stable.' },
+    { label: 'Strongest primer-dimer among the four', status: s.worstDimerTm > PD.STRUCT_TM_MAX ? 'fail' : s.worstDimerTm > 40 ? 'warn' : 'pass', value: s.worstDimerTm > 0 ? `Tm ${f1(s.worstDimerTm)} °C, ΔG ${f1(s.worstDimer)} kcal/mol` : 'none found', why: `With four primers there are six possible pairings; none should have a dimer Tm above ${PD.STRUCT_TM_MAX} °C.` },
     { label: 'Allele bands separate on a gel', status: 'pass', value: `${s.bandF} vs ${s.bandR} bp`, why: 'The two allele-specific bands must differ enough in size to tell apart on 2–3% agarose.' },
     { label: 'Control band', status: 'pass', value: s.outer + ' bp', why: 'The outer primers always make this band. It shows the PCR worked, even if one allele is missing.' }
   ];

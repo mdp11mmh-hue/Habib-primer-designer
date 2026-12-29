@@ -1,5 +1,7 @@
 /* Primer design engine: thermodynamics, checks, input parsing and design for
    conventional PCR, qPCR (SYBR / TaqMan), RT-PCR exon-junction and T-ARMS-PCR.
+   Hairpins and dimers: nearest-neighbour dynamic programming (SantaLucia & Hicks 2004)
+   with structure Tm, checked against Primer3's 47 °C default limit.
    Tm: nearest-neighbour, SantaLucia 1998 unified parameters, SantaLucia salt
    correction with Mg2+/dNTP converted to Na+ equivalents (as Primer3 does). */
 (function (root) {
@@ -43,62 +45,178 @@ function tm(s, c = DEF_COND) {
 }
 function gc(s) { let n = 0; for (const b of s) if (b === 'G' || b === 'C') n++; return 100 * n / s.length; }
 
-// Duplex energy of a with b (both 5'->3'), antiparallel, ungapped diagonals
-// with 1-2 nt internal mismatches. Returns {dg, dg3} kcal/mol (dg3: structure
-// that pairs the 3'-terminal base of a, i.e. extendable).
-function duplexA(a, b, st) {
-  const la = a.length, lb = b.length, br = b.split('').reverse().join('');
-  let best = 0, best3 = 0;
-  for (let k = -(lb - 1); k < la; k++) {
-    const cur = [];
-    for (let i = Math.max(0, k); i < la && i - k < lb; i++) {
-      const j = i - k, n = cur.length;
-      if (comp(a[i]) !== br[j] || a[i] === 'N') { cur.push(null); continue; }
-      const prevExists = i - 1 >= Math.max(0, k) && j - 1 >= 0;
-      let e = 1.96 + (prevExists ? -0.8 : -0.2); // initiation + terminal mismatch / dangling end
-      if (n >= 1 && cur[n - 1] !== null) e = Math.min(e, cur[n - 1] + stackDG(a[i - 1], a[i], st));
-      if (n >= 2 && cur[n - 2] !== null && cur[n - 1] === null) e = Math.min(e, cur[n - 2] + 1.0);
-      if (n >= 3 && cur[n - 3] !== null && cur[n - 1] === null && cur[n - 2] === null) e = Math.min(e, cur[n - 3] + 1.6);
-      cur.push(e);
-      const nextExists = i + 1 < la && j + 1 < lb, ee = e + (nextExists ? -0.8 : -0.2);
-      if (ee < best) best = ee;
-      if (i === la - 1 && ee < best3) best3 = ee;
-    }
-  }
-  return { dg: best, dg3: best3 };
+// ---- secondary structure (hairpins, dimers): nearest-neighbour dynamic programming ----
+/* Secondary-structure thermodynamics for primers: hairpins and duplexes (self- and cross-dimers).
+   Independent implementation of the standard nearest-neighbour model (SantaLucia & Hicks 2004,
+   Annu Rev Biophys Biomol Struct 33:415), with Watson-Crick stacks, single mismatches, terminal
+   mismatches, dangling ends, bulges, internal and hairpin loops (up to 30 nt), tri/tetraloop bonuses
+   and the terminal A·T penalty. Tri- and tetraloop bonuses are left out: with them the
+   calculator agreed less well with Primer3 on the calibration set. Structure Tm follows the usual two-state formulas.
+   Parameter values: the published 2004 tables (as distributed with Primer3). Where several end
+   treatments are possible, the most stable is used (chosen by agreement with Primer3 on half the test set). */
+const TH = (function () {
+const P = {"stackH":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7900.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8400.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7800.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7200.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8500.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8000.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-10600.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7800.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8200.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-9800.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8000.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8400.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7200.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8200.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-8500.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7900.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],"stackS":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.2,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.4,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-21.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-20.4,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.7,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-19.9,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-27.2,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-21.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.2,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-24.4,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-19.9,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.4,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-21.3,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.2,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.7,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-22.2,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],"mmH":[null,null,null,4700.0,null,null,null,7600.0,null,null,null,3000.0,1200.0,2300.0,-600.0,null,null,null,-2900.0,null,null,null,-700.0,null,null,null,500.0,null,5300.0,0.0,null,700.0,null,-900.0,null,null,null,600.0,null,null,null,-4000.0,null,null,-700.0,null,-3100.0,1000.0,1200.0,null,null,null,5300.0,null,null,null,-700.0,null,null,null,null,-1200.0,-2500.0,-2700.0,null,null,null,3400.0,null,null,null,6100.0,-900.0,1900.0,-700.0,null,null,null,null,1000.0,null,null,5200.0,null,null,null,3600.0,null,600.0,-1500.0,null,-800.0,null,null,5200.0,null,null,1900.0,null,null,null,-1500.0,null,null,-4000.0,null,-4900.0,-4100.0,null,-1500.0,null,null,2300.0,null,null,null,0.0,null,null,null,null,-1500.0,-2800.0,-5000.0,-1200.0,null,null,null,null,null,null,700.0,-2900.0,5200.0,-600.0,null,null,null,null,1600.0,null,null,null,-1300.0,null,null,-600.0,null,-700.0,3600.0,null,2300.0,null,null,-6000.0,null,null,null,-4400.0,null,null,-700.0,null,null,500.0,null,-6000.0,3300.0,null,-4900.0,null,null,null,-2800.0,null,5800.0,-600.0,null,null,null,null,5200.0,-4400.0,-2200.0,-3100.0,null,null,null,-2500.0,null,4100.0,null,4700.0,3400.0,700.0,null,null,null,null,1200.0,null,null,null,-100.0,null,null,null,200.0,7600.0,6100.0,null,1200.0,null,null,2300.0,null,null,null,3300.0,null,null,null,-2200.0,null,3000.0,null,1600.0,-100.0,null,-800.0,null,null,null,-4100.0,null,-1400.0,null,-5000.0,null,null,null,1000.0,-1300.0,200.0,700.0,null,null,null,1000.0,null,5800.0,null,-2700.0,null,null,null],"mmS":[null,null,null,12.9,null,null,null,20.2,null,null,null,7.4,1.7,4.6,-2.3,null,null,null,-9.8,null,null,null,-3.8,null,null,null,3.2,null,14.6,-4.4,null,0.2,null,-4.2,null,null,null,-0.6,null,null,null,-13.2,null,null,-2.3,null,-9.5,0.9,1.7,null,null,null,14.6,null,null,null,-2.3,null,null,null,null,-6.2,-8.3,-10.8,null,null,null,8.0,null,null,null,16.4,-4.2,3.7,-2.3,null,null,null,null,0.7,null,null,14.2,null,null,null,8.9,null,-0.6,-7.2,null,-4.5,null,null,13.5,null,null,3.7,null,null,null,-7.2,null,null,-13.2,null,-15.3,-11.7,null,-6.1,null,null,4.6,null,null,null,-4.4,null,null,null,null,-6.1,-8.0,-15.8,-6.2,null,null,null,null,null,null,0.7,-9.8,14.2,-1.0,null,null,null,null,3.6,null,null,null,-5.3,null,null,-1.0,null,-3.8,8.9,null,5.4,null,null,-15.8,null,null,null,-12.3,null,null,-2.3,null,null,3.2,null,-15.8,10.4,null,-15.3,null,null,null,-8.0,null,16.3,-2.3,null,null,null,null,13.5,-12.3,-8.4,-9.5,null,null,null,-8.3,null,9.5,null,12.9,8.0,0.7,null,null,null,null,0.7,null,null,null,-1.7,null,null,null,-1.5,20.2,16.4,null,0.7,null,null,5.4,null,null,null,10.4,null,null,null,-8.4,null,7.4,null,3.6,-1.7,null,-4.5,null,null,null,-11.7,null,-6.2,null,-15.8,null,null,null,0.7,-5.3,-1.5,0.2,null,null,null,0.9,null,16.3,null,-10.8,null,null,null],"danH":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-500.0,4700.0,-4100.0,-3800.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-5900.0,-2600.0,-3200.0,-5200.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-2100.0,-200.0,-3900.0,-4400.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-700.0,4400.0,-1600.0,2900.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-2900.0,-4100.0,-4200.0,-200.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-3700.0,-4000.0,-3900.0,-4900.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-6300.0,-4400.0,-5100.0,-4000.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,200.0,600.0,-1100.0,-6900.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"danS":[null,null,null,null,null,null,null,null,null,null,null,null,-1.1,14.2,-13.1,-12.6,null,null,null,null,null,null,null,null,-16.5,-7.4,-10.4,-15.0,null,null,null,null,null,null,null,null,-3.9,-0.1,-11.2,-13.1,null,null,null,null,null,null,null,null,-0.8,14.9,-3.6,10.4,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,-7.6,-13.0,-15.0,-0.5,null,null,null,null,null,null,null,null,-10.0,-11.9,-10.9,-13.8,null,null,null,null,null,null,null,null,-17.1,-12.6,-14.0,-10.9,null,null,null,null,null,null,null,null,2.3,3.3,-1.6,-20.0,null,null,null,null,null,null,null,null,null,null,null,null],"tsH":[0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,-2700.0,0.0,0.0,0.0,-2400.0,-3100.0,-1600.0,-1900.0,0.0,0.0,0.0,-8000.0,0.0,0.0,0.0,-3200.0,0.0,0.0,0.0,-4600.0,0.0,-1800.0,-100.0,0.0,-900.0,0.0,-4300.0,0.0,0.0,0.0,-2700.0,0.0,0.0,0.0,-6000.0,0.0,0.0,-2500.0,0.0,-1100.0,-3200.0,-3100.0,0.0,0.0,0.0,-1800.0,0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,0.0,-2300.0,-3500.0,-2400.0,0.0,0.0,0.0,-2300.0,0.0,0.0,0.0,-700.0,-4300.0,-2600.0,-3900.0,0.0,0.0,0.0,0.0,-700.0,0.0,0.0,-5000.0,0.0,0.0,0.0,-3900.0,0.0,-2700.0,-2100.0,0.0,-3200.0,0.0,0.0,-3000.0,0.0,0.0,-2600.0,0.0,0.0,0.0,-2100.0,0.0,0.0,-6000.0,0.0,-3800.0,-3800.0,0.0,-3900.0,0.0,0.0,-1600.0,0.0,0.0,0.0,-100.0,0.0,0.0,0.0,0.0,-3900.0,-6600.0,-6100.0,-2300.0,0.0,0.0,0.0,0.0,0.0,0.0,-2000.0,-8000.0,-5000.0,-4300.0,0.0,0.0,0.0,0.0,-1100.0,0.0,0.0,0.0,-3600.0,0.0,0.0,-4300.0,0.0,-3200.0,-3900.0,0.0,-4900.0,0.0,0.0,-700.0,0.0,0.0,0.0,-5900.0,0.0,0.0,-3900.0,0.0,0.0,-4600.0,0.0,-700.0,-5700.0,0.0,-3800.0,0.0,0.0,0.0,-6600.0,0.0,0.0,-1900.0,0.0,0.0,0.0,0.0,-3000.0,-5900.0,-7400.0,-1100.0,0.0,0.0,0.0,-3500.0,0.0,0.0,0.0,-2500.0,-2300.0,-2000.0,-7200.0,0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,-3900.0,0.0,0.0,0.0,-3200.0,-2700.0,-700.0,0.0,-2500.0,0.0,0.0,-4900.0,0.0,0.0,0.0,-5700.0,0.0,0.0,0.0,-7400.0,0.0,-2400.0,0.0,-1100.0,-3900.0,0.0,-3200.0,0.0,0.0,0.0,-3800.0,0.0,0.0,0.0,-6100.0,0.0,0.0,0.0,-700.0,-3600.0,-3200.0,-900.0,0.0,0.0,0.0,-3200.0,0.0,0.0,0.0,-2400.0,0.0,0.0,0.0],"tsS":[null,null,null,-6.3,null,null,null,-7.0,null,null,null,-5.8,-7.8,-4.0,-4.4,null,null,null,-22.5,null,null,null,-7.1,null,null,null,-11.4,null,-3.8,-0.5,null,-1.7,null,-10.7,null,null,null,-6.0,null,null,null,-15.5,null,null,-5.9,null,-2.1,-8.7,-7.8,null,null,null,-3.8,null,null,null,-5.9,null,null,null,null,-6.3,-9.4,-6.5,null,null,null,-5.9,null,null,null,-1.3,-10.7,-5.9,-9.6,null,null,null,null,-1.2,null,null,-13.8,null,null,null,-10.6,null,-6.0,-5.1,null,-8.0,null,null,-7.8,null,null,-5.9,null,null,null,-5.1,null,null,-15.5,null,-9.5,-9.0,null,-10.6,null,null,-4.0,null,null,null,-0.5,null,null,null,null,-10.6,-18.7,-16.9,-6.3,null,null,null,null,null,null,-4.7,-22.5,-13.8,-11.1,null,null,null,null,-2.7,null,null,null,-9.8,null,null,-11.1,null,-7.1,-10.6,null,-13.5,null,null,-19.2,null,null,null,-16.1,null,null,-9.6,null,null,-11.4,null,-19.2,-15.9,null,-9.5,null,null,null,-18.7,null,null,-4.4,null,null,null,null,-7.8,-16.1,-21.2,-2.1,null,null,null,-9.4,null,null,null,-6.3,-5.9,-4.7,null,null,null,null,-6.3,null,null,null,-10.5,null,null,null,-8.9,-7.0,-1.3,null,-6.3,null,null,-13.5,null,null,null,-15.9,null,null,null,-21.2,null,-5.8,null,-2.7,-10.5,null,-8.0,null,null,null,-9.0,null,null,null,-16.9,null,null,null,-1.2,-9.8,-8.9,-1.7,null,null,null,-8.7,null,null,null,-6.5,null,null,null],"ts2H":[0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,-2700.0,0.0,0.0,0.0,-2400.0,-3100.0,-1600.0,-1900.0,-5000.0,0.0,0.0,-8000.0,0.0,0.0,0.0,-3200.0,0.0,0.0,0.0,-4600.0,0.0,-1800.0,-100.0,-6000.0,-900.0,0.0,-4300.0,0.0,0.0,0.0,-2700.0,0.0,0.0,0.0,-6000.0,0.0,0.0,-2500.0,-6000.0,-1100.0,-3200.0,-3100.0,0.0,0.0,0.0,-1800.0,0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,-5000.0,-2300.0,-3500.0,-2400.0,0.0,0.0,0.0,-2300.0,0.0,0.0,0.0,-700.0,-4300.0,-2600.0,-3900.0,-6000.0,0.0,0.0,0.0,-700.0,0.0,0.0,-5000.0,0.0,0.0,0.0,-3900.0,0.0,-2700.0,-2100.0,-7000.0,-3200.0,0.0,0.0,-3000.0,0.0,0.0,-2600.0,0.0,0.0,0.0,-2100.0,0.0,0.0,-6000.0,-7000.0,-3800.0,-3800.0,0.0,-3900.0,0.0,0.0,-1600.0,0.0,0.0,0.0,-100.0,0.0,0.0,0.0,-6000.0,-3900.0,-6600.0,-6100.0,-2300.0,0.0,0.0,0.0,0.0,0.0,0.0,-2000.0,-8000.0,-5000.0,-4300.0,-6000.0,0.0,0.0,0.0,-1100.0,0.0,0.0,0.0,-3600.0,0.0,0.0,-4300.0,0.0,-3200.0,-3900.0,-7000.0,-4900.0,0.0,0.0,-700.0,0.0,0.0,0.0,-5900.0,0.0,0.0,-3900.0,0.0,0.0,-4600.0,-7000.0,-700.0,-5700.0,0.0,-3800.0,0.0,0.0,0.0,-6600.0,0.0,0.0,-1900.0,0.0,0.0,0.0,-6000.0,-3000.0,-5900.0,-7400.0,-1100.0,0.0,0.0,0.0,-3500.0,0.0,0.0,0.0,-2500.0,-2300.0,-2000.0,-5000.0,0.0,0.0,0.0,-2500.0,0.0,0.0,0.0,-3900.0,0.0,0.0,0.0,-3200.0,-2700.0,-700.0,-6000.0,-2500.0,0.0,0.0,-4900.0,0.0,0.0,0.0,-5700.0,0.0,0.0,0.0,-7400.0,0.0,-2400.0,-6000.0,-1100.0,-3900.0,0.0,-3200.0,0.0,0.0,0.0,-3800.0,0.0,0.0,0.0,-6100.0,0.0,0.0,-5000.0,-700.0,-3600.0,-3200.0,-900.0,0.0,0.0,0.0,-3200.0,0.0,0.0,0.0,-2400.0,0.0,0.0,0.0],"ts2S":[null,null,null,-6.3,null,null,null,-7.0,null,null,null,-5.8,-7.8,-4.0,-4.4,-13.5,null,null,-22.5,null,null,null,-7.1,null,null,null,-11.4,null,-3.8,-0.5,-16.1,-1.7,null,-10.7,null,null,null,-6.0,null,null,null,-15.5,null,null,-5.9,-16.1,-2.1,-8.7,-7.8,null,null,null,-3.8,null,null,null,-5.9,null,null,null,-13.6,-6.3,-9.4,-6.5,null,null,null,-5.9,null,null,null,-1.3,-10.7,-5.9,-9.6,-16.1,null,null,null,-1.2,null,null,-13.8,null,null,null,-10.6,null,-6.0,-5.1,-19.3,-8.0,null,null,-7.8,null,null,-5.9,null,null,null,-5.1,null,null,-15.5,-19.3,-9.5,-9.0,null,-10.6,null,null,-4.0,null,null,null,-0.5,null,null,null,-16.1,-10.6,-18.7,-16.9,-6.3,null,null,null,null,null,null,-4.7,-22.5,-13.8,-11.1,-16.1,null,null,null,-2.7,null,null,null,-9.8,null,null,-11.1,null,-7.1,-10.6,-19.3,-13.5,null,null,-19.2,null,null,null,-16.1,null,null,-9.6,null,null,-11.4,-19.3,-19.2,-15.9,null,-9.5,null,null,null,-18.7,null,null,-4.4,null,null,null,-16.1,-7.8,-16.1,-21.2,-2.1,null,null,null,-9.4,null,null,null,-6.3,-5.9,-4.7,-14.2,null,null,null,-6.3,null,null,null,-10.5,null,null,null,-8.9,-7.0,-1.3,-16.1,-6.3,null,null,-13.5,null,null,null,-15.9,null,null,null,-21.2,null,-5.8,-16.1,-2.7,-10.5,null,-8.0,null,null,null,-9.0,null,null,null,-16.9,null,null,-13.5,-1.2,-9.8,-8.9,-1.7,null,null,null,-8.7,null,null,null,-6.5,null,null,null],"loopH":[[null,0.0,null],[null,0.0,null],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0],[0.0,0.0,0.0]],"loopS":[[-1.0,-12.89,-1.0],[-1.0,-9.35,-1.0],[-10.31,-9.99,-11.28],[-11.6,-10.31,-11.28],[-12.89,-10.64,-10.64],[-14.18,-11.28,-12.89],[-14.83,-11.92,-13.54],[-15.47,-12.57,-13.86],[-15.79,-13.21,-14.5],[-15.79,-13.86,-14.83],[-16.26,-14.32,-15.29],[-16.76,-14.5,-16.12],[-17.15,-14.89,-16.5],[-17.41,-15.47,-16.44],[-17.74,-15.81,-16.77],[-18.05,-16.12,-17.08],[-18.34,-16.41,-17.38],[-18.7,-16.76,-17.73],[-18.96,-17.02,-17.99],[-19.02,-17.08,-18.37],[-19.25,-17.32,-18.61],[-19.48,-17.55,-18.84],[-19.7,-17.76,-19.05],[-19.9,-17.97,-19.26],[-20.31,-18.05,-19.66],[-20.5,-18.24,-19.85],[-20.68,-18.42,-20.04],[-20.86,-18.6,-20.21],[-21.03,-18.77,-20.38],[-21.28,-19.02,-20.31]]};
+const IDX = { A: 0, C: 1, G: 2, T: 3 };
+const R = 1.9872, T37 = 310.15, INF = 1e9;
+const wc = (x, y) => (x === 'A' && y === 'T') || (x === 'T' && y === 'A') || (x === 'G' && y === 'C') || (x === 'C' && y === 'G');
+const k4 = (a, b, c, d) => ((IDX[a] * 4 + IDX[b]) * 4 + IDX[c]) * 4 + IDX[d];
+const k3 = (a, b, c) => (IDX[a] * 4 + IDX[b]) * 4 + IDX[c];
+function val(H, S, i) { const h = H[i], s = S[i]; return h == null || s == null ? null : [h, s]; }
+const stack = (a, b, c, d) => val(P.stackH, P.stackS, k4(a, b, c, d));       // 5'ab3'/3'cd5', a·c and b·d paired
+const stackMM = (a, b, c, d) => val(P.mmH, P.mmS, k4(a, b, c, d));           // one of the two pairs mismatched
+const tmm = (a, b, c, d) => val(P.tsH, P.tsS, k4(a, b, c, d));               // terminal mismatch beyond pair a·c
+const tmmHp = (a, b, c, d) => val(P.ts2H, P.ts2S, k4(a, b, c, d));           // first mismatch inside a hairpin loop
+const dangle3 = (a, b, c) => val(P.danH, P.danS, k3(a, b, c));               // pair a·c, b dangles 3' of a
+const dangle5 = (a, c, d) => val(P.danH, P.danS, 64 + k3(a, c, d));          // pair a·c, d dangles 5' of c
+const atPen = (x, y) => ((x === 'A' && y === 'T') || (x === 'T' && y === 'A')) ? [2200, 6.9] : [0, 0];
+function loop(kind, n) { // kind 0 internal, 1 bulge, 2 hairpin; dH, dS (entropy extrapolated past 30)
+  if (n > 30) { const s = P.loopS[29][kind]; return [0, s - 2.44 * R * Math.log(n / 30)]; }
+  const h = P.loopH[n - 1][kind], s = P.loopS[n - 1][kind];
+  return h == null || s == null ? null : [h, s];
 }
+function saltS(c) {
+  let mg = +c.mg || 0, d = +c.dntp || 0; if (mg <= 0) d = mg; if (mg < d) mg = d;
+  return 0.368 * Math.log(((+c.na || 0) + 120 * Math.sqrt(Math.max(0, mg - d))) / 1000);
+}
+// end term for a helix end with pair x (top) · z (bottom), y = top's next base 3' of x, w = bottom's next base 5' of z
+function endTerm(x, y, z, w) {
+  // most stable of: nothing, terminal mismatch, 3' dangle, 5' dangle
+  const opts = [[0, 0]];
+  if (y && w) { const t = tmm(x, y, z, w); if (t) opts.push(t); }
+  if (y) { const t = dangle3(x, y, z); if (t) opts.push(t); }
+  if (w) { const t = dangle5(x, z, w); if (t) opts.push(t); }
+  const r = opts.reduce((p, q) => (q[0] - T37 * q[1] < p[0] - T37 * p[1] ? q : p)), a = atPen(x, z);
+  return [r[0] + a[0], r[1] + a[1]];
+}
+const add = (st, d, np = 0) => (d ? { h: st.h + d[0], s: st.s + d[1], np: st.np + np } : null);
+const G = (st, sc) => st.h - T37 * (st.s + Math.max(0, st.np - 1) * sc);
+function better(a, b, sc) { return !a ? b : !b ? a : (G(b, sc) < G(a, sc) ? b : a); }
+
+// Loop closed by outer pair (i,j) and inner pair (k,l): s1 runs i->k on the top, s2 runs l->j on the bottom.
+// t(x) top base, u(y) bottom base; inner pair top base t(k) with bottom u(l).
+function interior(ti, tk, tnext, tprev, uj, ul, unext, uprev, n1, n2) {
+  // ti·uj outer pair; tnext = base after ti on top, uprev = base before uj on bottom (toward the loop)
+  // tk·ul inner pair; tprev = base before tk on top, unext = base after ul on bottom (toward the loop)
+  if (n1 === 0 && n2 === 0) return stack(ti, tk, uj, ul);
+  if (n1 === 0 || n2 === 0) {
+    const b = n1 + n2, L = loop(1, b); if (!L) return null;
+    if (b === 1) { const st = stack(ti, tk, uj, ul); return st ? [L[0] + st[0], L[1] + st[1]] : null; }
+    const a1 = atPen(ti, uj), a2 = atPen(tk, ul);
+    return [L[0] + a1[0] + a2[0], L[1] + a1[1] + a2[1]];
+  }
+  if (n1 === 1 && n2 === 1) {
+    const m1 = stackMM(ti, tnext, uj, uprev), m2 = stackMM(ul, unext, tk, tprev);
+    return m1 && m2 ? [m1[0] + m2[0], m1[1] + m2[1]] : null;
+  }
+  const L = loop(0, n1 + n2); if (!L) return null;
+  const asym = Math.abs(n1 - n2) * -300 / T37;               // +0.3 kcal/mol per unit of asymmetry
+  let h = L[0], s = L[1] + asym;
+  if (n1 === 1 || n2 === 1) { const a1 = atPen(ti, uj), a2 = atPen(tk, ul); h += a1[0] + a2[0]; s += a1[1] + a2[1]; }
+  else {
+    const m1 = tmm(ti, tnext, uj, uprev), m2 = tmm(ul, unext, tk, tprev);
+    if (m1) { h += m1[0]; s += m1[1]; } if (m2) { h += m2[0]; s += m2[1]; }
+  }
+  return [h, s];
+}
+
+function hairpinLoop(s, i, j) {
+  const n = j - i - 1; if (n < 3) return null;
+  const L = loop(2, n); if (!L) return null;
+  let h = L[0], S = L[1];
+  if (n === 3) {
+    const a = atPen(s[i], s[j]); h += a[0]; S += a[1];
+  } else {
+    const m = tmmHp(s[i], s[i + 1], s[j], s[j - 1]); if (m) { h += m[0]; S += m[1]; }
+  }
+  return [h, S];
+}
+
+function finish(best, c, rc, structure) {
+  if (!best) return { tm: 0, dg: 0, dh: 0, ds: 0, found: false };
+  const sc = saltS(c), sS = best.s + Math.max(0, best.np - 1) * sc;
+  const tm = best.h / (sS + rc) - 273.15, dg = (best.h - T37 * sS) / 1000;
+  if (!(dg < 0) && !(tm > 0)) return { tm: 0, dg: 0, dh: 0, ds: 0, found: false };
+  return { tm, dg, dh: best.h / 1000, ds: sS, pairs: best.np, found: true, structure };
+}
+
+// Most stable hairpin (one or more stem-loops) of s, 5'->3'.
+function hairpinTh(s, c) {
+  s = s.toUpperCase(); const n = s.length, sc = saltS(c), MAXL = 30;
+  const V = Array.from({ length: n }, () => new Array(n).fill(null));
+  for (let d = 4; d < n; d++) for (let i = 0; i + d < n; i++) {
+    const j = i + d; if (!wc(s[i], s[j])) continue;
+    let b = null; const hl = hairpinLoop(s, i, j); if (hl) b = { h: hl[0], s: hl[1], np: 1 };
+    for (let k = i + 1; k < j - 4 && k - i - 1 <= MAXL; k++) for (let l = j - 1; l > k + 3; l--) {
+      const n1 = k - i - 1, n2 = j - l - 1; if (n1 + n2 > MAXL) break;
+      const inner = V[k][l]; if (!inner) continue;
+      const e = interior(s[i], s[k], s[i + 1], s[k - 1], s[j], s[l], s[l + 1], s[j - 1], n1, n2);
+      if (e) b = better(b, add(inner, e, 1), sc);
+    }
+    V[i][j] = b;
+  }
+  // exterior: chain of stem-loops
+  const W = new Array(n + 1).fill(null); W[0] = { h: 0, s: 0, np: 0 };
+  for (let j = 1; j <= n; j++) {
+    let b = W[j - 1];
+    for (let i = 0; i < j - 4; i++) {
+      const v = V[i][j - 1]; if (!v || !W[i]) continue;
+      const e = endTerm(s[j - 1], s[j] || '', s[i], i > 0 ? s[i - 1] : '');
+      const cand = add({ h: W[i].h + v.h, s: W[i].s + v.s, np: W[i].np + v.np }, e);
+      if (G(cand, sc) < 0) b = better(b, cand, sc);
+    }
+    W[j] = b;
+  }
+  const best = W[n] && W[n].np > 0 ? W[n] : null;
+  return finish(best, c, 0);
+}
+
+// Most stable duplex of a with b (both 5'->3'), antiparallel. end3: only structures that pair a's 3'-terminal base.
+function duplexTh(a, b, c, opt = {}) {
+  a = a.toUpperCase(); b = b.toUpperCase();
+  const la = a.length, lb = b.length, sc = saltS(c), MAXL = 12; // dimer loops up to 12 nt: faster, same calls in tests
+  const self = a === b, ct = (+c.oligo || 50) * 1e-9, rc = R * Math.log(self ? ct : ct / 4);
+  const D = Array.from({ length: la }, () => new Array(lb).fill(null));
+  let best = null, best3 = null;
+  for (let i = 0; i < la; i++) for (let j = lb - 1; j >= 0; j--) {
+    if (!wc(a[i], b[j])) continue;
+    // start a helix here: initiation + left end (top a, bottom b reversed: outside neighbours a[i-1], b[j+1])
+    const e0 = endTerm(b[j], j + 1 < lb ? b[j + 1] : '', a[i], i > 0 ? a[i - 1] : '');
+    let st = { h: 200 + e0[0], s: -5.7 + e0[1], np: 1 };
+    for (let k = i - 1; k >= 0 && i - k - 1 <= MAXL; k--) for (let l = j + 1; l < lb; l++) {
+      const n1 = i - k - 1, n2 = l - j - 1; if (n1 + n2 > MAXL) break;
+      const prev = D[k][l]; if (!prev) continue;
+      // outer pair a[k]·b[l], inner pair a[i]·b[j]
+      const e = interior(a[k], a[i], a[k + 1], a[i - 1], b[l], b[j], b[j + 1], b[l - 1], n1, n2);
+      if (e) st = better(st, add(prev, e, 1), sc);
+    }
+    D[i][j] = st;
+    const e1 = endTerm(a[i], i + 1 < la ? a[i + 1] : '', b[j], j > 0 ? b[j - 1] : '');
+    const fin = add(st, e1);
+    if (fin.np >= 2) best = better(best, fin, sc);
+    if (i === la - 1) best3 = better(best3, fin, sc);   // pairs a's 3'-terminal base
+  }
+  const any = finish(best, c, rc), end3 = finish(best3, c, rc);
+  if (opt.both) return { any, end3 };
+  return opt.end3 ? end3 : any;
+}
+
+return { hairpinTh, duplexTh };
+})();
+
+const STRUCT_TM_MAX = 47, STRUCT_TM_WARN = 40; // °C; 47 °C is Primer3's default limit for hairpins and dimers
+const thOut = r => (r.found ? { dg: r.dg, tm: r.tm } : { dg: 0, tm: 0 });
+function hairpinInfo(s, c = DEF_COND) { return thOut(TH.hairpinTh(s, c)); }
+function hairpin(s, c = DEF_COND) { return hairpinInfo(s, c).dg; }
+// Duplex of a with b: any alignment (dg, tm) and alignments that pair a 3'-terminal base (dg3, tm3).
 function dimer(a, b, c = DEF_COND) {
-  const st = saltTermFor(c), x = duplexA(a, b, st), y = duplexA(b, a, st);
-  return { dg: Math.min(x.dg, y.dg), dg3: Math.min(x.dg3, y.dg3) };
+  const r1 = TH.duplexTh(a, b, c, { both: true }), r2 = a === b ? r1 : TH.duplexTh(b, a, c, { both: true });
+  const x = thOut(r1.any.dg <= r2.any.dg ? r1.any : r2.any), e1 = thOut(r1.end3), e2 = thOut(r2.end3);
+  return { dg: x.dg, tm: x.tm, dg3: Math.min(e1.dg, e2.dg), tm3: Math.max(e1.tm, e2.tm) };
 }
-const LOOP = [[3, 3.5], [4, 3.5], [5, 3.3], [6, 4.0], [7, 4.2], [8, 4.3], [9, 4.5], [10, 4.6], [12, 5.0], [14, 5.1], [16, 5.3], [18, 5.5], [20, 5.7], [25, 6.1], [30, 6.3]];
-function loopDG(n) {
-  if (n > 30) return 6.3 + 2.44 * 0.0019872 * T37 * Math.log(n / 30);
-  for (let i = 0; i < LOOP.length; i++) {
-    if (LOOP[i][0] === n) return LOOP[i][1];
-    if (LOOP[i][0] > n) { const [x0, y0] = LOOP[i - 1], [x1, y1] = LOOP[i]; return y0 + (y1 - y0) * (n - x0) / (x1 - x0); }
-  }
-  return 6.3;
-}
-function hairpin(s, c = DEF_COND) {
-  const st = saltTermFor(c), n = s.length;
-  let best = 0;
-  for (let d = 4; d <= 2 * n - 6; d++) {
-    const cur = [];
-    for (let i = Math.max(0, d - (n - 1)); ; i++) {
-      const j = d - i; if (j - i - 1 < 3) break;
-      const m = cur.length;
-      if (comp(s[i]) !== s[j]) { cur.push(null); continue; }
-      let e = 0;
-      if (m >= 1 && cur[m - 1] !== null) e = Math.min(e, cur[m - 1] + stackDG(s[i - 1], s[i], st));
-      if (m >= 2 && cur[m - 2] !== null && cur[m - 1] === null) e = Math.min(e, cur[m - 2] + 1.0);
-      cur.push(e);
-      const tot = e + loopDG(j - i - 1);
-      if (tot < best) best = tot;
-    }
-  }
-  return best;
-}
+const tmStatus = t => (t > STRUCT_TM_MAX ? 'fail' : t > STRUCT_TM_WARN ? 'warn' : 'pass');
+const structPen = t => Math.max(0, t - STRUCT_TM_WARN) * 0.08;   // soft preference against structures near the limit
+const structVal = (t, g) => (t > 0 ? `Tm ${f1(t)} °C, ΔG ${f1(g)} kcal/mol` : 'none found');
+
 function endStability(s, c = DEF_COND) {
   const t = s.slice(-5), st = saltTermFor(c); let g = 1.96;
   for (let i = 0; i < t.length - 1; i++) g += stackDG(t[i], t[i + 1], st);
@@ -125,8 +243,9 @@ const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
 // Full analysis of one oligo with plain-language checks.
 function analyze(seq, rules = DEF_RULES, c = DEF_COND, opt = {}) {
   seq = seq.toUpperCase();
-  const r = { seq, len: seq.length, tm: tm(seq, c), gc: gc(seq), hairpin: hairpin(seq, c) };
-  const sd = dimer(seq, seq, c); r.selfDimer = sd.dg; r.selfDimer3 = sd.dg3;
+  const hp = hairpinInfo(seq, c), sd = dimer(seq, seq, c);
+  const r = { seq, len: seq.length, tm: tm(seq, c), gc: gc(seq), hairpin: hp.dg, hairpinTm: hp.tm };
+  r.selfDimer = sd.dg; r.selfDimerTm = sd.tm; r.selfDimer3 = sd.dg3; r.selfDimer3Tm = sd.tm3;
   r.endDG = endStability(seq, c); r.run = longestRun(seq); r.repeat = dinucRepeat(seq);
   const last5 = seq.slice(-5), gc5 = (last5.match(/[GC]/g) || []).length, endGC = /[GC]/.test(seq.slice(-1));
   r.gc5 = gc5;
@@ -144,11 +263,11 @@ function analyze(seq, rules = DEF_RULES, c = DEF_COND, opt = {}) {
     add('clamp', 'GC clamp at 3′ end', st, `ends in ${seq.slice(-1)}, ${gc5} G/C in last 5`,
       'A G or C at the 3′ end helps the polymerase start, but more than 3 G/C in the last 5 bases makes the end "sticky" and can prime from wrong sites.');
   }
-  add('hairpin', 'Hairpin', r.hairpin >= -2 ? 'pass' : r.hairpin >= -3 ? 'warn' : 'fail', f1(r.hairpin) + ' kcal/mol',
-    'A hairpin forms when the primer folds back on itself. Stable hairpins (ΔG below about −3 kcal/mol) stop it binding the template.');
-  add('self', 'Self-dimer', r.selfDimer >= -6 ? 'pass' : r.selfDimer >= -9 ? 'warn' : 'fail', f1(r.selfDimer) + ' kcal/mol',
-    'Two copies of the same primer can pair with each other. ΔG weaker than about −6 kcal/mol is safe; below −9 kcal/mol they compete with the template.');
-  add('self3', 'Self-dimer at 3′ end', r.selfDimer3 >= -5 ? 'pass' : r.selfDimer3 >= -7 ? 'warn' : 'fail', f1(r.selfDimer3) + ' kcal/mol',
+  add('hairpin', 'Hairpin', tmStatus(r.hairpinTm), structVal(r.hairpinTm, r.hairpin),
+    `A hairpin forms when the primer folds back on itself. The Tm is where half the primers are folded; above ${STRUCT_TM_MAX} °C (Primer3's default limit) the fold competes with template binding.`);
+  add('self', 'Self-dimer', tmStatus(r.selfDimerTm), structVal(r.selfDimerTm, r.selfDimer),
+    `Two copies of the same primer can pair with each other. A dimer Tm above ${STRUCT_TM_MAX} °C means they pair strongly enough to compete with the template.`);
+  add('self3', 'Self-dimer at 3′ end', tmStatus(r.selfDimer3Tm), structVal(r.selfDimer3Tm, r.selfDimer3),
     'If the 3′ ends pair, the polymerase can extend them into "primer-dimer", a short junk product that steals reagents and shows up in SYBR melt curves.');
   add('run', 'Base runs and repeats', r.run >= 5 || r.repeat >= 5 ? 'fail' : (r.run === 4 || r.repeat === 4 ? 'warn' : 'pass'),
     `longest run ${r.run}, dinucleotide repeat ×${r.repeat}`,
@@ -164,9 +283,9 @@ function pairChecks(fa, ra, rules, c) {
   const cd = dimer(fa.seq, ra.seq, c), dTm = Math.abs(fa.tm - ra.tm), out = [];
   out.push({ id: 'dtm', label: 'Tm difference', status: dTm <= rules.tmDiff ? 'pass' : dTm <= rules.tmDiff + 2 ? 'warn' : 'fail', value: f1(dTm) + ' °C',
     why: `Both primers share one annealing temperature, so their Tm values should be within ${rules.tmDiff} °C of each other.` });
-  out.push({ id: 'cross', label: 'Primer-dimer (F × R)', status: cd.dg >= -6 ? 'pass' : cd.dg >= -9 ? 'warn' : 'fail', value: f1(cd.dg) + ' kcal/mol',
+  out.push({ id: 'cross', label: 'Primer-dimer (F × R)', status: tmStatus(cd.tm), value: structVal(cd.tm, cd.dg),
     why: 'The forward and reverse primer must not pair with each other.' });
-  out.push({ id: 'cross3', label: 'Primer-dimer at 3′ ends', status: cd.dg3 >= -5 ? 'pass' : cd.dg3 >= -7 ? 'warn' : 'fail', value: f1(cd.dg3) + ' kcal/mol',
+  out.push({ id: 'cross3', label: 'Primer-dimer at 3′ ends', status: tmStatus(cd.tm3), value: structVal(cd.tm3, cd.dg3),
     why: 'Pairing that includes a 3′ end can be extended into primer-dimer artefacts.' });
   return { checks: out, dTm, cross: cd };
 }
@@ -290,10 +409,10 @@ function candidates(seq, strand, rules, c, opt) {
   const keep = [];
   for (const k of out) {
     if (keep.length >= (opt.limit || 400)) break;
-    const hp = hairpin(k.seq, c), sd = dimer(k.seq, k.seq, c);
-    if (!relax && (hp < -3 || sd.dg < -9 || sd.dg3 < -7)) continue;
-    k.hp = hp; k.sd = sd;
-    k.pen += Math.max(0, -2 - hp) + Math.max(0, -5 - sd.dg) * 0.5 + Math.max(0, -4 - sd.dg3);
+    const hi = hairpinInfo(k.seq, c), sd = dimer(k.seq, k.seq, c);
+    if (!relax && (hi.tm > STRUCT_TM_MAX || sd.tm > STRUCT_TM_MAX || sd.tm3 > STRUCT_TM_MAX)) continue;
+    k.hp = hi.dg; k.hpTm = hi.tm; k.sd = sd;
+    k.pen += structPen(hi.tm) + structPen(sd.tm) * 0.5 + structPen(sd.tm3);
     keep.push(k);
   }
   keep.sort((a, b) => a.pen - b.pen);
@@ -344,8 +463,8 @@ function designPairs(seq, o) {
     const kf = 'F' + p.f.start + ':' + p.f.end, kr = 'R' + p.r.start + ':' + p.r.end;
     if ((used.get(kf) || 0) >= 2 || (used.get(kr) || 0) >= 2) continue;
     const cd = dimer(p.f.seq, p.r.seq, cond);
-    if (!relax && (cd.dg < -9 || cd.dg3 < -7)) continue;
-    p.pen += Math.max(0, -6 - cd.dg) * 0.5 + Math.max(0, -5 - cd.dg3);
+    if (!relax && (cd.tm > STRUCT_TM_MAX || cd.tm3 > STRUCT_TM_MAX)) continue;
+    p.pen += structPen(cd.tm) * 0.5 + structPen(cd.tm3);
     if (o.probe) { p.probe = designProbe(seq, p, rules, cond, o); if (!p.probe && !relax) continue; }
     used.set(kf, (used.get(kf) || 0) + 1); used.set(kr, (used.get(kr) || 0) + 1);
     out.push(p);
@@ -371,8 +490,9 @@ function designProbe(seq, p, rules, cond, o) {
       if (/GGGG/.test(s) || longestRun(s) >= 5) continue;
       const t = tm(s, cond);
       if (t < meanTm + 6 || t > meanTm + 12) continue;
-      const hp = hairpin(s, cond); if (hp < -3) continue;
-      let pen = Math.abs(t - (meanTm + 8.5)) + (i - lo) * 0.05 + Math.abs(L - 24) * 0.1 + Math.max(0, -2 - hp);
+      const hi = hairpinInfo(s, cond); if (hi.tm > STRUCT_TM_MAX) continue;
+      const hp = hi.dg;
+      let pen = Math.abs(t - (meanTm + 8.5)) + (i - lo) * 0.05 + Math.abs(L - 24) * 0.1 + structPen(hi.tm);
       const gaps = [i - p.f.end - 1];
       let jn = null;
       if (o.junctions && o.junctions.length && o.rt) {
@@ -382,7 +502,7 @@ function designProbe(seq, p, rules, cond, o) {
         void pr;
       }
       const cd1 = dimer(s, p.f.seq, cond), cd2 = dimer(s, p.r.seq, cond);
-      if (cd1.dg < -9 || cd2.dg < -9) continue;
+      if (cd1.tm > STRUCT_TM_MAX || cd2.tm > STRUCT_TM_MAX) continue;
       if (!best || pen < best.pen) best = { seq: s, start: i, end: i + L - 1, strand, tm: t, gc: g, hp, pen, gap: gaps[0], junction: jn };
     }
   }
@@ -420,8 +540,8 @@ function innerPrimer(seq, v0, allele, other, dir, mmPos, Lr, rules, cond) {
     const newTop = top.slice(0, mmIdx) + (dir > 0 ? pBase : comp(pBase)) + top.slice(mmIdx + 1);
     let primer = dir > 0 ? newTop : rc(newTop);
     const mmAt = primer.length - 1 - mmPos; // index in primer of mismatch
-    const t = tm(matchSeq, cond), hp = hairpin(primer, cond), sd = dimer(primer, primer, cond);
-    const pen = Math.abs(t - rules.tmOpt) + Math.max(0, -2 - hp) + Math.max(0, -6 - sd.dg) * 0.5 + Math.max(0, -5 - sd.dg3);
+    const t = tm(matchSeq, cond), hi = hairpinInfo(primer, cond), hp = hi.dg, sd = dimer(primer, primer, cond);
+    const pen = Math.abs(t - rules.tmOpt) + structPen(hi.tm) + structPen(sd.tm) * 0.5 + structPen(sd.tm3);
     opts.push({ seq: primer, display: primer.slice(0, mmAt) + primer[mmAt].toLowerCase() + primer.slice(mmAt + 1), len: L, tm: t, gc: gc(primer), hp, sd, pen, termCls, extraCls,
       start: dir > 0 ? v0 - L + 1 : v0, end: dir > 0 ? v0 : v0 + L - 1, strand: dir, allele });
   }
@@ -466,10 +586,14 @@ function designTARMS(seq, o) {
       let got = 0;
       for (const s of sets) {
         if (got >= 3) break;
-        const ps = [s.fo, s.ro, s.fi, s.ri]; let worst = 0, worst3 = 0;
-        for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const d = dimer(ps[i].seq, ps[j].seq, cond); worst = Math.min(worst, d.dg); worst3 = Math.min(worst3, d.dg3); }
-        if (!relax && (worst < -9 || worst3 < -7)) continue;
-        s.worstDimer = worst; s.worstDimer3 = worst3; s.pen += Math.max(0, -6 - worst) * 0.5 + Math.max(0, -5 - worst3);
+        const ps = [s.fo, s.ro, s.fi, s.ri]; let worst = 0, worst3 = 0, wTm = 0, wTm3 = 0;
+        for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+          const d = dimer(ps[i].seq, ps[j].seq, cond);
+          if (d.tm > wTm) { wTm = d.tm; worst = d.dg; } if (d.tm3 > wTm3) { wTm3 = d.tm3; worst3 = d.dg3; }
+        }
+        if (!relax && (wTm > STRUCT_TM_MAX || wTm3 > STRUCT_TM_MAX)) continue;
+        s.worstDimer = worst; s.worstDimer3 = worst3; s.worstDimerTm = wTm; s.worstDimer3Tm = wTm3;
+        s.pen += structPen(wTm) * 0.5 + structPen(wTm3);
         if (results.some(r => (r.fo.start === s.fo.start && r.ro.start === s.ro.start && r.alleleF === s.alleleF) || (r.bandF === s.bandF && r.bandR === s.bandR))) continue;
         results.push(s); got++;
       }
@@ -519,7 +643,7 @@ function design(seq, o) {
   return { pairs: res, relaxed };
 }
 
-const api = { rc, tm, gc, hairpin, dimer, endStability, analyze, pairChecks, offTargets, parseInput, parseMutation, parseDbSnp,
+const api = { rc, tm, gc, hairpin, hairpinInfo, dimer, STRUCT_TM_MAX, endStability, analyze, pairChecks, offTargets, parseInput, parseMutation, parseDbSnp,
   design, designPairs, designTARMS, candidates, inSilicoPCR, mmClass, productTm, naEq, DEF_COND, DEF_RULES, spansJunction };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PD = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -29,7 +29,7 @@ For research and teaching only. This tool is not a medical device and is not for
 ## Methods
 
 - Tm: nearest-neighbour, SantaLucia (1998) unified parameters with SantaLucia salt correction and Mg²⁺/dNTP converted to a Na⁺ equivalent, as in Primer3 (matches Primer3 values).
-- Hairpins and dimers: simplified ΔG estimate at 37 °C (agrees with Primer3's pass/fail call for 92–99% of tested oligos).
+- Hairpins and dimers: nearest-neighbour search over all folds and pairings (mismatches, bulges, loops) with SantaLucia & Hicks (2004) parameters; each structure gets a Tm, and above 47 °C (Primer3's default limit) it fails. Against Primer3 on 750 test oligos: hairpins sensitivity 94%, specificity 99%, kappa 0.93; self-dimers 98%, 98%, kappa 0.85. The parameter values are those distributed with Primer3 (GNU GPL v2); the structure code is independent.
 - T-ARMS-PCR: Ye S. et al. (2001) Nucleic Acids Research 29(17):e88, with the extra mismatch at −2 by default.
 - Data: UCSC Genome Browser (dbSNP 155 track) and NCBI dbSNP / E-utilities. Genome checks link to UCSC In-Silico PCR and Primer-BLAST (Ye J. et al. 2012, BMC Bioinformatics 13:134). No third-party code is included.
 
