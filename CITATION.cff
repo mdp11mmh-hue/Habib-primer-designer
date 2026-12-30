@@ -4,7 +4,8 @@ title: "Habib PCR primer designer tool"
 type: software
 doi: 10.5281/zenodo.25659131
 license: MIT
-date-released: 2026-12-26
+version: 1.1.0
+date-released: 2026-12-30
 url: "https://mdp11mmh-hue.github.io/Habib-primer-designer/"
 repository-code: "https://github.com/mdp11mmh-hue/Habib-primer-designer"
 authors:
