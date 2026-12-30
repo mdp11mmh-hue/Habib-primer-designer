@@ -29,7 +29,8 @@ For research and teaching only. This tool is not a medical device and is not for
 ## Methods
 
 - Tm: nearest-neighbour, SantaLucia (1998) unified parameters with SantaLucia salt correction and Mg²⁺/dNTP converted to a Na⁺ equivalent, as in Primer3 (matches Primer3 values).
-- Hairpins and dimers: nearest-neighbour search over all folds and pairings (mismatches, bulges, loops) with SantaLucia & Hicks (2004) parameters; each structure gets a Tm, and above 47 °C (Primer3's default limit) it fails. Against Primer3 on 750 test oligos: hairpins sensitivity 94%, specificity 99%, kappa 0.93; self-dimers 98%, 98%, kappa 0.85. The parameter values are those distributed with Primer3 (GNU GPL v2); the structure code is independent.
+- Hairpins and dimers: nearest-neighbour search over all folds and pairings (mismatches, bulges, loops), following the model in SantaLucia & Hicks (2004); each structure gets a Tm, and above 47 °C (Primer3's default limit) it fails. Against Primer3 on 750 test oligos: hairpins sensitivity 94%, specificity 99%, kappa 0.93; self-dimers 98%, 98%, kappa 0.85.
+- Structure parameters: converted from the thermodynamic parameter files distributed with Primer3 (primer3-py 2.4.0, from Primer3 2.6.1), which are released under the GNU GPL v2. Most values match published tables: Watson–Crick stacks (SantaLucia 1998), internal mismatches (Allawi & SantaLucia 1997, 1998; Peyret et al. 1999), dangling ends (Bommarito et al. 2000) and terminal mismatches (SantaLucia & Peyret 2001, patent application WO 01/94611). The loop initiation values and 16 hairpin-loop terminal values are taken from Primer3's files and were not matched to a publication. Details in `PARAMETERS.md`.
 - T-ARMS-PCR: Ye S. et al. (2001) Nucleic Acids Research 29(17):e88, with the extra mismatch at −2 by default.
 - Data: UCSC Genome Browser (dbSNP 155 track) and NCBI dbSNP / E-utilities. Genome checks link to UCSC In-Silico PCR and Primer-BLAST (Ye J. et al. 2012, BMC Bioinformatics 13:134). No third-party code is included.
 
@@ -39,4 +40,6 @@ For research and teaching only. This tool is not a medical device and is not for
 
 ## Licence
 
-MIT Licence, © 2026 Mahmoud M. Habibullah. See `LICENSE`. You may use and adapt the tool if you keep the copyright notice; please cite it as above.
+MIT Licence, © 2026 Mahmoud M. Habibullah, for the tool's own code. See `LICENSE`. You may use and adapt the tool if you keep the copyright notice; please cite it as above.
+
+The structure parameter table in `engine.js` was converted from Primer3's parameter files, which are distributed under the GNU General Public License v2. No Primer3 source code is included. See `PARAMETERS.md`.

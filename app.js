@@ -416,7 +416,9 @@ function mapSVG(seq, items, juncs, variant) {
     const vx = sx(variant.pos - 1);
     g += `<line x1="${vx}" x2="${vx}" y1="14" y2="98" stroke="var(--red)" stroke-width="2"/><text x="${vx}" y="${H - 2}" font-size="12" fill="var(--red)" text-anchor="middle">${esc(variant.ref)}&gt;${esc(variant.alt)}</text>`;
   }
-  const lanes = { f: 50, r: 66, p: 22 };
+  const lanes = { f: 50, r: 66, p: 22 }, CW = 6.4, ROW = 13, boxes = [], drawn = [];
+  const hits = (q) => boxes.some(o => q.x0 < o.x1 + 3 && o.x0 < q.x1 + 3 && q.y0 < o.y1 && o.y0 < q.y1);
+  // arrows first, so labels can avoid them
   for (const it of items) {
     const a = sx(it.start), b = Math.max(sx(it.end + 1), a + 8), yy = it.y ?? lanes[it.kind] ?? 50, col = it.kind === 'f' ? 'var(--red)' : it.kind === 'r' ? 'var(--blue)' : 'var(--ink)';
     if (it.kind === 'p') { g += `<rect x="${a}" y="${yy - 4}" width="${b - a}" height="8" rx="2" fill="${col}"/>`; }
@@ -424,8 +426,31 @@ function mapSVG(seq, items, juncs, variant) {
       const head = it.strand > 0 ? `${b},${yy} ${b - 6},${yy - 6} ${b - 6},${yy + 6}` : `${a},${yy} ${a + 6},${yy - 6} ${a + 6},${yy + 6}`;
       g += `<rect x="${it.strand > 0 ? a : a + 5}" y="${yy - 2.5}" width="${Math.max(2, b - a - 5)}" height="5" fill="${col}"/><polygon points="${head}" fill="${col}"/>`;
     }
-    g += `<text x="${(a + b) / 2}" y="${yy - 8}" font-size="11" fill="${col}" text-anchor="middle">${esc(it.label)}</text>`;
+    boxes.push({ x0: a, x1: b, y0: yy - 6, y1: yy + 6 });
+    drawn.push({ it, a, b, yy, col });
   }
+  // labels must not cross the variant line or each other: try centred, then flush with either end of the arrow,
+  // then just beside it; move up a row only if every place collides
+  if (variant) { const vx = sx(variant.pos - 1); boxes.push({ x0: vx - 1, x1: vx + 1, y0: 0, y1: 100 }); }
+  let top = 14;
+  for (const { it, a, b, yy, col } of drawn) {
+    const w = CW * String(it.label).length, mid = (a + b) / 2;
+    const opts = [['middle', mid - w / 2, mid], ['end', b - w, b], ['start', a, a], ['end', a - 4 - w, a - 4], ['start', b + 4, b + 4]];
+    let pick = null;
+    for (let row = 0; row < 6 && !pick; row++) {
+      const y = yy - 8 - row * ROW;
+      for (const [anc, lx, tx] of opts) {
+        const q = { x0: lx, x1: lx + w, y0: y - 10, y1: y + 2 };
+        if (q.x0 < x0 - 2 || q.x1 > W - 2) continue;
+        if (!hits(q)) { pick = { anc, tx, y, q, row }; break; }
+      }
+    }
+    if (!pick) { const y = yy - 8 - 6 * ROW; pick = { anc: 'middle', tx: Math.min(Math.max(mid, x0 + w / 2), W - w / 2), y, q: { x0: mid - w / 2, x1: mid + w / 2, y0: y - 10, y1: y + 2 }, row: 6 }; }
+    boxes.push(pick.q); top = Math.min(top, pick.q.y0);
+    if (pick.row > 0) { const lx = Math.min(Math.max(mid, pick.q.x0 + 2), pick.q.x1 - 2); g += `<line x1="${lx}" x2="${mid}" y1="${pick.y + 2}" y2="${yy - 4}" stroke="${col}" stroke-width="0.8" opacity=".6"/>`; }
+    g += `<text x="${pick.tx}" y="${pick.y}" font-size="11" fill="${col}" text-anchor="${pick.anc}">${esc(it.label)}</text>`;
+  }
+  if (top < 4) { const dy = 4 - top; g = g.replace(/^<svg viewBox="0 0 (\d+) (\d+)"/, (m0, w0, h0) => `<svg viewBox="0 ${-dy} ${w0} ${+h0 + dy}"`); }
   return g + '</svg>';
 }
 function ampHTML(seq, a, b, marks) {
